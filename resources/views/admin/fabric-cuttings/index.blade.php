@@ -43,6 +43,64 @@
         @endif
     </form>
 
+    @php
+        // Surat jalan gabungan: centang beberapa batch dari satu penjahit.
+        $combinable = $view === 'jahit' && $batches->isNotEmpty();
+        $singleTailor = $combinable && $batches->pluck('supplier_id')->unique()->count() === 1;
+    @endphp
+
+    <div @if ($combinable)
+             x-data="{
+                 picked: [],
+                 supplier: null,
+                 supplierName: '',
+                 sync() {
+                     const boxes = [...this.$root.querySelectorAll('input[data-batch]:checked')];
+                     this.picked = boxes.map((box) => box.value);
+                     this.supplier = boxes[0]?.dataset.supplier ?? null;
+                     this.supplierName = boxes[0]?.dataset.supplierName ?? '';
+                 },
+                 blocked(supplier) { return this.supplier !== null && this.supplier !== supplier; },
+                 allPicked() {
+                     const boxes = [...this.$root.querySelectorAll('input[data-batch]')];
+                     return boxes.length > 0 && boxes.every((box) => box.checked);
+                 },
+                 toggleAll(on) {
+                     this.$root.querySelectorAll('input[data-batch]').forEach((box) => box.checked = on);
+                     this.sync();
+                 },
+                 clear() { this.toggleAll(false); },
+             }"
+             x-init="$nextTick(() => sync())"
+         @endif>
+
+    @if ($combinable)
+        {{--
+            Bilah aksi di luar kartu daftar: kartu itu ber-overflow-hidden,
+            dan di dalamnya `sticky` tidak bekerja.
+        --}}
+        <form id="combined-note-form" method="GET" action="{{ route('admin.sewing-batches.combined-delivery-note') }}" target="_blank" data-no-ajax
+              x-show="picked.length > 0" x-cloak
+              class="sticky top-[calc(var(--navbar-height)+3.75rem)] z-20 mb-3 flex flex-col gap-3 rounded-lg border border-blue-300 bg-blue-50 px-4 py-3 shadow-sm lg:flex-row lg:items-center lg:justify-between">
+            @if (request()->filled('supplier_id'))
+                <input type="hidden" name="supplier_id" value="{{ request()->integer('supplier_id') }}">
+            @endif
+            <div class="min-w-0">
+                <p class="text-sm font-semibold text-blue-900" x-text="`${picked.length} batch dipilih · ${supplierName}`"></p>
+                <p class="mt-0.5 text-xs text-blue-800/80">Dicetak jadi satu surat jalan, barang dikelompokkan per batch. Batch dari penjahit lain tidak bisa ikut dipilih.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <x-ui.button type="button" variant="ghost" x-on:click="clear()">Batal</x-ui.button>
+                <x-ui.button type="submit" icon="printer">Cetak Surat Jalan Gabungan</x-ui.button>
+            </div>
+        </form>
+
+        <p x-show="picked.length === 0" class="mb-3 flex items-center gap-2 text-xs text-ink-500">
+            <x-icon name="printer" class="h-3.5 w-3.5 shrink-0" />
+            Penjahit mengambil beberapa batch sekaligus? Centang batch-batchnya untuk mencetak satu surat jalan gabungan.
+        </p>
+    @endif
+
     <div class="overflow-hidden rounded-2xl border border-ink-100 bg-white">
         @if ($view === 'cutting')
             @if ($cuttings->isEmpty())
@@ -115,6 +173,16 @@
                     <table class="erp-table">
                         <thead>
                             <tr>
+                                @if ($combinable)
+                                    <th class="w-10 pl-5 pr-0">
+                                        @if ($singleTailor)
+                                            <input type="checkbox" :checked="picked.length > 0 && allPicked()" x-on:change="toggleAll($event.target.checked)"
+                                                   title="Pilih semua batch"
+                                                   class="h-4 w-4 rounded border-ink-300 text-ink-950 focus:ring-ink-950">
+                                            <span class="sr-only">Pilih semua batch</span>
+                                        @endif
+                                    </th>
+                                @endif
                                 <th>No. Batch</th>
                                 <th>Posisi</th>
                                 <th>Barang</th>
@@ -131,7 +199,17 @@
                                     $handed = (int) $batch->items->sum('quantity');
                                     $got = (int) $batch->received_map->sum();
                                 @endphp
-                                <tr>
+                                <tr @if ($combinable) :class="{ 'bg-blue-50/60': picked.includes('{{ $batch->id }}') }" @endif>
+                                    @if ($combinable)
+                                        <td class="w-10 pl-5 pr-0 align-top">
+                                            <input type="checkbox" name="ids[]" value="{{ $batch->id }}" form="combined-note-form"
+                                                   data-batch data-supplier="{{ $batch->supplier_id }}" data-supplier-name="{{ $batch->supplier->name }}"
+                                                   x-on:change="sync()" :disabled="blocked('{{ $batch->supplier_id }}')"
+                                                   :title="blocked('{{ $batch->supplier_id }}') ? 'Beda penjahit: surat jalan gabungan hanya untuk satu penjahit' : 'Pilih untuk surat jalan gabungan'"
+                                                   class="mt-0.5 h-4 w-4 rounded border-ink-300 text-ink-950 focus:ring-ink-950 disabled:cursor-not-allowed disabled:opacity-30">
+                                            <span class="sr-only">Pilih {{ $batch->code }}</span>
+                                        </td>
+                                    @endif
                                     <td>
                                         <a href="{{ $batch->cutting ? $batch->url() : (auth()->user()->can('fabrics.issue') ? route('admin.sewing-batches.edit', $batch) : '#') }}" class="font-mono text-sm font-semibold text-ink-950 hover:underline">{{ $batch->code }}</a>
                                         <p class="text-[11px] text-ink-400">{{ $batch->date->format('d/m/Y') }} · {{ $batch->cutting?->code ?? 'input manual' }}</p>
@@ -195,5 +273,6 @@
                 </div>
             @endif
         @endif
+    </div>
     </div>
 </x-app-layout>

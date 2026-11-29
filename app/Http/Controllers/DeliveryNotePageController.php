@@ -6,6 +6,7 @@ use App\Models\FabricCutting;
 use App\Models\FabricMovement;
 use App\Models\SewingBatch;
 use App\Support\DeliveryTimeline;
+use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 /**
@@ -64,6 +65,38 @@ class DeliveryNotePageController extends Controller
             'received' => $received,
             'outstanding' => $sewingBatch->outstanding($received),
             'timeline' => DeliveryTimeline::forBatch($sewingBatch),
+        ]);
+    }
+
+    /** Tujuan QR surat jalan gabungan: ringkasan semua batch di surat jalan itu. */
+    public function batches(Request $request): View
+    {
+        $ids = collect(explode(',', (string) $request->query('ids')))
+            ->filter(fn ($value) => ctype_digit(trim($value)))
+            ->map(fn ($value) => (int) $value)
+            ->unique()
+            ->take(100);
+
+        $batches = SewingBatch::query()
+            ->whereKey($ids)
+            ->with(['supplier:id,name', 'items.product:id,sku,name,product_group_id', 'items.product.group:id,name', 'cutting.employee:id,name', 'cutting.product:id,sku,name', 'cutting.group:id,name'])
+            ->orderBy('sent_at')
+            ->orderBy('id')
+            ->get();
+
+        abort_if($batches->isEmpty(), 404);
+
+        $received = SewingBatch::receivedFor($batches->pluck('id'));
+
+        return view('delivery-notes.batches', [
+            'batches' => $batches->map(function (SewingBatch $batch) use ($received) {
+                $map = $received->get($batch->id, collect());
+                $batch->setAttribute('handed_total', (int) $batch->items->sum('quantity'));
+                $batch->setAttribute('received_total', (int) $batch->items->sum(fn ($item) => min($item->quantity, (int) ($map[$item->product_id] ?? 0))));
+                $batch->setAttribute('outstanding_total', (int) $batch->outstanding($map)->sum());
+
+                return $batch;
+            }),
         ]);
     }
 }

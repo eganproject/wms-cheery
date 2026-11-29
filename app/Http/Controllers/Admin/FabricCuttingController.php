@@ -12,6 +12,7 @@ use App\Services\FabricStockService;
 use App\Services\TableExport;
 use App\Support\CuttingReport;
 use App\Support\Listing;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\Database\Eloquent\Builder;
@@ -34,10 +35,13 @@ use Illuminate\View\View;
  */
 class FabricCuttingController extends Controller implements HasMiddleware
 {
+    /** Batas batch per surat jalan gabungan, supaya PDF tetap ringan. */
+    public const COMBINED_NOTE_LIMIT = 50;
+
     public static function middleware(): array
     {
         return [
-            new Middleware('can:fabrics.view', only: ['index', 'show', 'export', 'cuttingNote', 'batchNote']),
+            new Middleware('can:fabrics.view', only: ['index', 'show', 'export', 'cuttingNote', 'batchNote', 'combinedBatchNote']),
             new Middleware('can:fabrics.issue', only: ['handover', 'send', 'finish', 'destroyBatch']),
             new Middleware('can:fabrics.adjust', only: ['closeBatch']),
         ];
@@ -408,6 +412,66 @@ class FabricCuttingController extends Controller implements HasMiddleware
             'batch' => $sewingBatch,
             'qr' => \App\Support\QrCode::file($sewingBatch->deliveryNoteUrl()),
         ])->setPaper('a4')->stream('surat-jalan-jahit-'.$sewingBatch->code.'.pdf');
+    }
+
+    /**
+     * Surat jalan gabungan ke satu penjahit: beberapa batch WIP Jahit yang
+     * diambil sekaligus dicetak dalam satu lembar, dikelompokkan per batch.
+     */
+    public function combinedBatchNote(Request $request): \Illuminate\Http\Response|RedirectResponse
+    {
+        $back = redirect()->route('admin.fabric-cuttings.index', array_filter([
+            'lihat' => 'jahit',
+            'supplier_id' => $request->integer('supplier_id') ?: null,
+        ]));
+
+        $ids = collect(Arr::wrap($request->input('ids')))
+            ->flatMap(fn ($value) => is_string($value) ? explode(',', $value) : [$value])
+            ->filter(fn ($value) => is_numeric($value) && (int) $value > 0)
+            ->map(fn ($value) => (int) $value)
+            ->unique()
+            ->values();
+
+        if ($ids->isEmpty()) {
+            return $back->with('error', 'Pilih minimal satu batch untuk dicetak surat jalannya.');
+        }
+
+        if ($ids->count() > self::COMBINED_NOTE_LIMIT) {
+            return $back->with('error', 'Surat jalan gabungan maksimal '.self::COMBINED_NOTE_LIMIT.' batch sekaligus.');
+        }
+
+        $batches = SewingBatch::query()
+            ->whereKey($ids)
+            ->with(['supplier', 'user:id,name', 'items.product.group', 'cutting.employee', 'cutting.product', 'cutting.group'])
+            ->orderBy('sent_at')
+            ->orderBy('id')
+            ->get();
+
+        if ($batches->count() !== $ids->count()) {
+            return $back->with('error', 'Sebagian batch yang dipilih tidak ditemukan. Muat ulang halaman lalu pilih lagi.');
+        }
+
+        if ($stored = $batches->first(fn (SewingBatch $batch) => $batch->inWarehouse())) {
+            return $back->with('error', "{$stored->code} masih di gudang; kirim dulu ke penjahit sebelum mencetak surat jalan.");
+        }
+
+        if ($batches->pluck('supplier_id')->unique()->count() > 1) {
+            return $back->with('error', 'Surat jalan gabungan hanya untuk satu penjahit. Batch yang dipilih berasal dari '
+                .$batches->pluck('supplier.name')->unique()->implode(', ').'.');
+        }
+
+        $codes = $batches->pluck('id')->implode(',');
+        $first = $batches->first();
+        $name = $batches->count() === 1
+            ? 'surat-jalan-jahit-'.$first->code
+            : 'surat-jalan-jahit-gabungan-'.\Illuminate\Support\Str::slug($first->supplier->name).'-'.now()->format('Ymd');
+
+        return \Barryvdh\DomPDF\Facade\Pdf::loadView('admin.fabric-cuttings.pdf.combined-batch-note', [
+            'batches' => $batches,
+            'supplier' => $first->supplier,
+            'qr' => \App\Support\QrCode::file(\Illuminate\Support\Facades\URL::signedRoute('delivery-notes.batches', ['ids' => $codes])),
+            'printedBy' => $request->user(),
+        ])->setPaper('a4')->stream($name.'.pdf');
     }
 
     public function destroyBatch(SewingBatch $sewingBatch): RedirectResponse

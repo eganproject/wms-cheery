@@ -74,6 +74,7 @@ Route::get('unduh-aplikasi', AppDownloadPageController::class)
 Route::middleware(['signed', 'throttle:60,1'])->prefix('surat-jalan')->name('delivery-notes.')->group(function () {
     Route::get('cutting/{fabricCutting}', [\App\Http\Controllers\DeliveryNotePageController::class, 'cutting'])->name('cutting');
     Route::get('jahit/{sewingBatch}', [\App\Http\Controllers\DeliveryNotePageController::class, 'batch'])->name('batch');
+    Route::get('jahit-gabungan', [\App\Http\Controllers\DeliveryNotePageController::class, 'batches'])->name('batches');
 });
 
 // Mesin fingerprint ZKTeco (protokol push iclock). Tanpa login: yang dilayani
@@ -224,6 +225,7 @@ Route::middleware('auth')
         Route::get('fabric-cuttings/rekap/export', [FabricCuttingController::class, 'export'])->name('fabric-cuttings.export');
         Route::get('fabric-cuttings/{fabricCutting}', [FabricCuttingController::class, 'show'])->name('fabric-cuttings.show');
         Route::get('fabric-cuttings/{fabricCutting}/surat-jalan', [FabricCuttingController::class, 'cuttingNote'])->name('fabric-cuttings.delivery-note');
+        Route::get('sewing-batches/surat-jalan-gabungan', [FabricCuttingController::class, 'combinedBatchNote'])->name('sewing-batches.combined-delivery-note');
         Route::get('sewing-batches/{sewingBatch}/surat-jalan', [FabricCuttingController::class, 'batchNote'])->name('sewing-batches.delivery-note');
         Route::post('fabric-cuttings/{fabricCutting}/handover', [FabricCuttingController::class, 'handover'])->name('fabric-cuttings.handover');
         Route::post('fabric-cuttings/{fabricCutting}/finish', [FabricCuttingController::class, 'finish'])->name('fabric-cuttings.finish');
