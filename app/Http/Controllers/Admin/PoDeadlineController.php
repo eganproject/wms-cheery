@@ -287,18 +287,18 @@ class PoDeadlineController extends Controller implements HasMiddleware
 
         $export = TableExport::make('Rencana Produksi PO')
             ->note($data['description'])
-            ->note(sprintf('%s resi · %s barang · butuh %s unit · tertutup stok %s · harus diproduksi %s',
-                $plan->totals['orders'], $plan->totals['products'], $plan->totals['needed'], $plan->totals['covered'], $plan->totals['short']))
-            ->note('Stok dipakai lebih dulu oleh resi yang batas kirimnya lebih awal, termasuk tanggal yang tidak dipilih.');
+            ->note(sprintf('%s resi · %s barang · butuh %s unit · tertutup stok %s · tertutup WIP %s · harus diproduksi %s',
+                $plan->totals['orders'], $plan->totals['products'], $plan->totals['needed'], $plan->totals['covered'], $plan->totals['from_wip'], $plan->totals['short']))
+            ->note('Stok lalu WIP (hasil potong di gudang + pcs di penjahit) dipakai lebih dulu oleh resi yang batas kirimnya lebih awal, termasuk tanggal yang tidak dipilih.');
 
         $export->sheet('Rencana Produksi', array_merge(
             [['No', 'number'], ['SKU', 'text'], ['Nama Barang', 'text']],
             $plan->dates->map(fn (Carbon $date) => [$date->translatedFormat('d M'), 'sum'])->all(),
-            [['Total Dibutuhkan', 'sum'], ['Stok Gudang', 'number'], ['Dipakai Tanggal Lain', 'sum'], ['Tertutup Stok', 'sum'], ['Harus Diproduksi', 'sum'], ['Keterangan', 'text']],
+            [['Total Dibutuhkan', 'sum'], ['Stok Gudang', 'number'], ['Dipakai Tanggal Lain', 'sum'], ['Tertutup Stok', 'sum'], ['Hasil Potong di Gudang', 'number'], ['Di Penjahit', 'number'], ['Tertutup WIP', 'sum'], ['Harus Diproduksi', 'sum'], ['Keterangan', 'text']],
         ), $plan->rows->map(fn (array $row, int $index) => array_merge(
             [$index + 1, $row['sku'], $row['name']],
             $days->map(fn (string $day) => $row['days'][$day] ?? 0)->all(),
-            [$row['needed'], $row['stock'], $row['earlier'], $row['covered'], $row['short'], self::planRemark($row)],
+            [$row['needed'], $row['stock'], $row['earlier'], $row['covered'], $row['wip_warehouse'], $row['wip_tailor'], $row['from_wip'], $row['short'], self::planRemark($row)],
         )));
 
         $export->sheet('Kekurangan per Tanggal', array_merge(

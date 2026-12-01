@@ -80,14 +80,15 @@
     </div>
 
     @if ($dates->isNotEmpty())
-        <div class="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4" data-plan-totals>
+        <div class="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5" data-plan-totals>
             <x-ui.stat-card label="Resi" :value="$num($totals['orders'])" icon="document" accent :hint="$dates->count().' tanggal batas kirim'" />
             <x-ui.stat-card label="Total dibutuhkan" :value="$num($totals['needed'])" icon="box" :hint="$num($totals['products']).' barang'" />
             <x-ui.stat-card label="Tertutup stok" :value="$num($totals['covered'])" icon="check" hint="Bisa dikirim dari stok gudang" />
+            <x-ui.stat-card label="Tertutup WIP" :value="$num($totals['from_wip'])" icon="layers" hint="Hasil potong di gudang + di penjahit" />
             <x-ui.stat-card label="Harus diproduksi" :value="$num($totals['short'])" icon="sliders"
                             :hint="$totals['short_products'] ? $num($totals['short_products']).' barang kurang' : 'Stok cukup semua'"
                             :class="$totals['short'] > 0 ? '!border-rose-200 !bg-rose-50' : ''"
-                            info="Kebutuhan tanggal terpilih dikurangi stok gudang yang tersisa setelah dipakai resi yang batas kirimnya lebih awal." />
+                            info="Kebutuhan tanggal terpilih dikurangi stok gudang, lalu dikurangi barang yang sudah dalam proses (hasil potong di gudang dan pcs di penjahit). Resi yang batas kirimnya lebih awal memakai stok dan WIP lebih dulu." />
         </div>
 
         @if ($totals['earlier_short'] > 0)
@@ -125,6 +126,7 @@
                             <th class="text-right"><span class="inline-flex items-center gap-1">Stok <x-ui.hint text="Stok gudang saat ini, dikurangi yang sudah discan di QC Kemas tetapi belum diserahkan ke kurir." /></span></th>
                             <th class="text-right"><span class="inline-flex items-center gap-1">Tgl lain <x-ui.hint text="Dibutuhkan resi di tanggal batas kirim lain yang lebih awal (tidak dipilih). Resi itu memakai stok lebih dulu." /></span></th>
                             <th class="text-right">Tertutup stok</th>
+                            <th class="text-right"><span class="inline-flex items-center gap-1">Tertutup WIP <x-ui.hint text="Dipenuhi dari barang yang sudah dalam proses: hasil potong yang disimpan di gudang dan pcs yang sedang di penjahit (belum diterima). Kain yang masih di Cutting belum dihitung karena pcs per variannya belum diketahui." /></span></th>
                             <th class="text-right">Harus diproduksi</th>
                         </tr>
                     </thead>
@@ -162,10 +164,20 @@
                                 <td class="text-right tabular-nums">{{ $row['stock'] === null ? '—' : $num($row['available']) }}</td>
                                 <td class="text-right tabular-nums text-ink-600">{{ $row['earlier'] ? $num($row['earlier']) : '—' }}</td>
                                 <td class="text-right tabular-nums text-emerald-700">{{ $row['covered'] ? $num($row['covered']) : '—' }}</td>
+                                <td class="text-right tabular-nums">
+                                    @if ($row['from_wip'])
+                                        <span class="text-sky-700">{{ $num($row['from_wip']) }}</span>
+                                    @else
+                                        <span class="text-ink-300">—</span>
+                                    @endif
+                                    @if ($row['wip'])
+                                        <span class="block whitespace-nowrap text-[11px] text-ink-400">ada {{ collect(['gudang' => $row['wip_warehouse'], 'penjahit' => $row['wip_tailor']])->filter()->map(fn ($qty, $where) => $where.' '.$num($qty))->implode(' · ') }}</span>
+                                    @endif
+                                </td>
                                 <td @class(['text-right text-base font-semibold tabular-nums', 'text-rose-700' => $row['short'] > 0, 'text-ink-400' => $row['short'] === 0])>{{ $num($row['short']) }}</td>
                             </tr>
                         @empty
-                            <tr><td colspan="{{ 6 + ($showDays ? $dates->count() : 0) }}" class="py-10 text-center text-sm text-ink-500">Tidak ada resi yang belum dikirim di tanggal yang dipilih.</td></tr>
+                            <tr><td colspan="{{ 7 + ($showDays ? $dates->count() : 0) }}" class="py-10 text-center text-sm text-ink-500">Tidak ada resi yang belum dikirim di tanggal yang dipilih.</td></tr>
                         @endforelse
                         @if ($plan->rows->isNotEmpty())
                             <tr class="bg-ink-50 font-semibold">
@@ -179,6 +191,7 @@
                                 <td></td>
                                 <td class="text-right tabular-nums">{{ $num($plan->rows->sum('earlier')) }}</td>
                                 <td class="text-right tabular-nums text-emerald-700">{{ $num($totals['covered']) }}</td>
+                                <td class="text-right tabular-nums text-sky-700">{{ $num($totals['from_wip']) }}</td>
                                 <td class="text-right tabular-nums text-rose-700">{{ $num($totals['short']) }}</td>
                             </tr>
                         @endif
