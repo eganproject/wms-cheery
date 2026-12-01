@@ -12,6 +12,7 @@ use App\Services\FabricStockService;
 use App\Services\TableExport;
 use App\Support\CuttingReport;
 use App\Support\Listing;
+use App\Support\WipSummary;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -41,7 +42,7 @@ class FabricCuttingController extends Controller implements HasMiddleware
     public static function middleware(): array
     {
         return [
-            new Middleware('can:fabrics.view', only: ['index', 'show', 'export', 'cuttingNote', 'batchNote', 'combinedBatchNote']),
+            new Middleware('can:fabrics.view', only: ['index', 'show', 'export', 'wipExport', 'cuttingNote', 'batchNote', 'combinedBatchNote']),
             new Middleware('can:fabrics.issue', only: ['handover', 'send', 'finish', 'destroyBatch']),
             new Middleware('can:fabrics.adjust', only: ['closeBatch']),
         ];
@@ -68,6 +69,20 @@ class FabricCuttingController extends Controller implements HasMiddleware
             [$view, $status] = ['gudang', 'terbuka'];
         }
         $term = $request->string('search')->trim()->value();
+
+        // WIP Jahit > Ringkasan per Barang: pcs dalam proses per SKU.
+        if ($view === 'jahit' && $request->input('tampil') === 'barang') {
+            return view('admin.fabric-cuttings.index', [
+                'view' => $view,
+                'display' => 'barang',
+                'status' => 'terbuka',
+                'cuttings' => null,
+                'batches' => collect(),
+                'wip' => WipSummary::for($request->integer('supplier_id') ?: null, $term ?: null),
+                'tailors' => Supplier::query()->where('is_tailor', true)->orderBy('name')->get(['id', 'name']),
+                'summary' => $this->summary(),
+            ]);
+        }
 
         $cuttings = $view === 'cutting'
             ? FabricCutting::query()
@@ -115,6 +130,7 @@ class FabricCuttingController extends Controller implements HasMiddleware
 
         return view('admin.fabric-cuttings.index', [
             'view' => $view,
+            'display' => 'batch',
             'status' => $status,
             'cuttings' => $cuttings,
             'batches' => $batches,
@@ -531,6 +547,26 @@ class FabricCuttingController extends Controller implements HasMiddleware
                 ['Penjahit', 'text'], ['SKU Barang', 'text'], ['Nama Barang', 'text'], ['Diserahkan', 'sum'], ['Diterima', 'sum'], ['Sisa di Penjahit', 'sum'], ['Selisih Batch Ditutup', 'sum'],
             ], $report->tailorProducts->map(fn ($row) => [$row['tailor'], $row['sku'], $row['name'], $row['handed'], $row['received'], $row['open'], $row['closed_short']]))
             ->download('rekap-cutting-jahit-'.$from->format('Y-m-d').'-sd-'.$to->format('Y-m-d').'.xlsx');
+    }
+
+    /** Ekspor Ringkasan WIP per Barang (per SKU) ke Excel. */
+    public function wipExport(Request $request): StreamedResponse
+    {
+        $supplierId = $request->integer('supplier_id') ?: null;
+        $wip = WipSummary::for($supplierId, $request->string('search')->trim()->value() ?: null);
+        $tailor = $supplierId ? Supplier::query()->find($supplierId)?->name : null;
+
+        return TableExport::make('Ringkasan WIP per Barang')
+            ->note('Per '.now()->format('d/m/Y H:i').($tailor ? ' · penjahit '.$tailor : '').'. Pcs yang masih dalam proses: hasil potong di gudang + di penjahit, dikurangi penerimaan barang yang sudah disetujui.')
+            ->sheet('Per SKU', [
+                ['Barang', 'text'], ['SKU', 'text'], ['Nama Varian', 'text'], ['Di Gudang', 'sum'], ['Di Penjahit', 'sum'], ['Total Proses', 'sum'],
+                ['Batch', 'number'], ['Penjahit', 'text'], ['Terlama Dikirim', 'text'], ['Umur (hari)', 'number'],
+            ], $wip->flatRows()->map(fn (array $row) => [
+                $row['group'], $row['product']->sku, $row['product']->name, $row['warehouse'], $row['tailor'], $row['total'], $row['batches'],
+                collect($row['tailors'])->map(fn ($qty, $name) => $name.' '.$qty)->implode(', '),
+                $row['oldest']?->format('d/m/Y') ?? '', $row['age'] ?? '',
+            ]))
+            ->download('ringkasan-wip-per-barang-'.now()->format('Y-m-d').'.xlsx');
     }
 
     /** @return array{0: Carbon, 1: Carbon} */

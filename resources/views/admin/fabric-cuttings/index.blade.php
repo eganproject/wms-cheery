@@ -10,6 +10,9 @@
         @if ($view !== 'cutting')
             <input type="hidden" name="lihat" value="{{ $view }}">
         @endif
+        @if ($display === 'barang')
+            <input type="hidden" name="tampil" value="barang">
+        @endif
         <div class="relative flex-1">
             <span class="pointer-events-none absolute inset-y-0 left-0 flex w-8 items-center justify-center text-ink-500">
                 <x-icon name="search" class="h-4 w-4" />
@@ -27,6 +30,7 @@
             </x-ui.select>
         @endif
 
+        @if ($display !== 'barang')
         <x-ui.select name="status" class="lg:w-44">
             <option value="terbuka" @selected($status === 'terbuka')>{{ ['cutting' => 'Sedang cutting', 'gudang' => 'Masih di gudang', 'jahit' => 'Masih di penjahit'][$view] }}</option>
             @if ($view !== 'gudang')
@@ -34,15 +38,33 @@
             @endif
             <option value="semua" @selected($status === 'semua')>Semua</option>
         </x-ui.select>
+        @endif
 
         <x-ui.button type="submit" variant="secondary" icon="filter" class="lg:flex-none">Terapkan</x-ui.button>
-        @if ($view !== 'cutting')
+        @if ($display === 'barang')
+            <x-ui.button :href="route('admin.fabric-cuttings.wip-export', request()->only('supplier_id', 'search'))" variant="secondary" icon="download" class="lg:flex-none" data-no-ajax>Excel</x-ui.button>
+        @elseif ($view !== 'cutting')
             @can('fabrics.issue')
                 <x-ui.button :href="route('admin.sewing-batches.create')" variant="secondary" icon="plus" class="lg:flex-none">Input Manual</x-ui.button>
             @endcan
         @endif
     </form>
 
+    @if ($view === 'jahit')
+        @php
+            $keep = request()->only('supplier_id', 'search');
+        @endphp
+        <div class="mb-4 inline-flex rounded-lg bg-control p-1">
+            <a href="{{ route('admin.fabric-cuttings.index', ['lihat' => 'jahit'] + $keep) }}"
+               class="rounded-md px-3 py-1.5 text-sm font-semibold {{ $display !== 'barang' ? 'bg-white text-ink-950 shadow-sm' : 'text-ink-500' }}">Per Batch</a>
+            <a href="{{ route('admin.fabric-cuttings.index', ['lihat' => 'jahit', 'tampil' => 'barang'] + $keep) }}"
+               class="rounded-md px-3 py-1.5 text-sm font-semibold {{ $display === 'barang' ? 'bg-white text-ink-950 shadow-sm' : 'text-ink-500' }}">Ringkasan per Barang</a>
+        </div>
+    @endif
+
+    @if ($display === 'barang')
+        @include('admin.fabric-cuttings.partials.wip-summary')
+    @else
     @php
         // Surat jalan gabungan: centang beberapa batch dari satu penjahit.
         $combinable = $view === 'jahit' && $batches->isNotEmpty();
@@ -275,4 +297,5 @@
         @endif
     </div>
     </div>
+    @endif
 </x-app-layout>

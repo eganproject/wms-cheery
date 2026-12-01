@@ -37,9 +37,11 @@ class FabricNeeds
 
     public static function from(ProductionPlan $plan): self
     {
+        // Kekurangan sebelum WIP: Kebutuhan Kain mengurangi WIP sendiri di bawah.
         $short = $plan->rows
-            ->filter(fn (array $row) => $row['short'] > 0 && $row['product_id'] !== null)
-            ->keyBy('product_id');
+            ->filter(fn (array $row) => $row['short_stock'] > 0 && $row['product_id'] !== null)
+            ->keyBy('product_id')
+            ->map(fn (array $row) => ['short' => $row['short_stock']] + $row);
 
         $usages = FabricUsage::query()
             ->whereIn('product_id', $short->keys())

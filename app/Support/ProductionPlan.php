@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Product;
+use App\Models\SewingBatch;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -16,6 +17,12 @@ use Illuminate\Support\Collection;
  * batasnya lebih awal (termasuk tanggal yang tidak dipilih dan yang sudah
  * lewat) memakai stok lebih dulu. Jadi kekurangan di tanggal yang dipilih
  * tidak terlalu optimis.
+ *
+ * Setelah stok barang jadi, kekurangan ditutup dengan barang yang sudah dalam
+ * proses (WIP): hasil potong yang disimpan di gudang lalu pcs di penjahit,
+ * dengan urutan batas kirim yang sama. "Harus diproduksi" = sisa setelah
+ * keduanya; "short_stock" = kekurangan sebelum WIP (dipakai Kebutuhan Kain,
+ * yang mengurangi WIP sendiri).
  */
 class ProductionPlan
 {
@@ -98,15 +105,21 @@ class ProductionPlan
             ->whereIn('id', collect($lines)->pluck('product_id')->filter()->unique())
             ->pluck('stock', 'id');
 
+        $wip = self::wipByProduct(collect($lines)->pluck('product_id')->filter()->unique());
+
         $rows = collect($lines)
-            ->map(function (array $line) use ($stocks, $allDays) {
+            ->map(function (array $line) use ($stocks, $allDays, $wip) {
                 $stock = $line['product_id'] !== null && $stocks->has($line['product_id']) ? (int) $stocks[$line['product_id']] : null;
                 // Barang yang sudah discan sudah turun dari rak meskipun stoknya
                 // baru dipotong saat serah terima.
                 $available = $stock === null ? 0 : max(0, $stock - $line['scanned']);
                 $left = $available;
+                $inProcess = $line['product_id'] !== null ? ($wip[$line['product_id']] ?? ['warehouse' => 0, 'tailor' => 0]) : ['warehouse' => 0, 'tailor' => 0];
+                $wipLeft = $inProcess['warehouse'] + $inProcess['tailor'];
                 $earlier = 0;
                 $earlierShort = 0;
+                $shortStock = 0;
+                $fromWip = 0;
                 $short = 0;
                 $shortDays = [];
 
@@ -114,13 +127,18 @@ class ProductionPlan
                     $need = $line['days'][$day] ?? $line['earlier_days'][$day] ?? 0;
                     $take = min($left, $need);
                     $left -= $take;
+                    $takeWip = min($wipLeft, $need - $take);
+                    $wipLeft -= $takeWip;
+                    $missing = $need - $take - $takeWip;
 
                     if (isset($line['days'][$day])) {
-                        $short += $need - $take;
-                        $shortDays[$day] = $need - $take;
+                        $shortStock += $need - $take;
+                        $fromWip += $takeWip;
+                        $short += $missing;
+                        $shortDays[$day] = $missing;
                     } else {
                         $earlier += $need;
-                        $earlierShort += $need - $take;
+                        $earlierShort += $missing;
                     }
                 }
 
@@ -141,7 +159,12 @@ class ProductionPlan
                     'available' => $available,
                     'earlier' => $earlier,
                     'earlier_short' => $earlierShort,
-                    'covered' => $needed - $short,
+                    'covered' => $needed - $shortStock,
+                    'wip_warehouse' => $inProcess['warehouse'],
+                    'wip_tailor' => $inProcess['tailor'],
+                    'wip' => $inProcess['warehouse'] + $inProcess['tailor'],
+                    'from_wip' => $fromWip,
+                    'short_stock' => $shortStock,
                     'short' => $short,
                 ];
             })
@@ -154,11 +177,44 @@ class ProductionPlan
             'products' => $rows->count(),
             'needed' => (int) $rows->sum('needed'),
             'covered' => (int) $rows->sum('covered'),
+            'from_wip' => (int) $rows->sum('from_wip'),
+            'short_stock' => (int) $rows->sum('short_stock'),
             'short' => (int) $rows->sum('short'),
             'short_products' => $rows->where('short', '>', 0)->count(),
             'earlier_short' => (int) $rows->sum('earlier_short'),
             'unmatched' => $rows->where('matched', false)->count(),
         ]);
+    }
+
+    /**
+     * Pcs dalam proses per barang dari batch yang belum ditutup, dikurangi
+     * penerimaan yang sudah disetujui: hasil potong di gudang dan di penjahit.
+     *
+     * @param  Collection<int, int>  $productIds
+     * @return array<int, array{warehouse: int, tailor: int}>
+     */
+    public static function wipByProduct(Collection $productIds): array
+    {
+        if ($productIds->isEmpty()) {
+            return [];
+        }
+
+        $batches = SewingBatch::query()
+            ->notClosed()
+            ->whereHas('items', fn (Builder $query) => $query->whereIn('product_id', $productIds->all()))
+            ->with('items')
+            ->get();
+        $received = SewingBatch::receivedFor($batches->pluck('id'));
+        $wip = [];
+
+        foreach ($batches as $batch) {
+            foreach ($batch->outstanding($received->get($batch->id, collect())) as $productId => $quantity) {
+                $wip[$productId] ??= ['warehouse' => 0, 'tailor' => 0];
+                $wip[$productId][$batch->inWarehouse() ? 'warehouse' : 'tailor'] += $quantity;
+            }
+        }
+
+        return $wip;
     }
 
     /**
@@ -206,6 +262,6 @@ class ProductionPlan
     /** @return array<string, int> */
     protected static function emptyTotals(): array
     {
-        return ['orders' => 0, 'products' => 0, 'needed' => 0, 'covered' => 0, 'short' => 0, 'short_products' => 0, 'earlier_short' => 0, 'unmatched' => 0];
+        return ['orders' => 0, 'products' => 0, 'needed' => 0, 'covered' => 0, 'from_wip' => 0, 'short_stock' => 0, 'short' => 0, 'short_products' => 0, 'earlier_short' => 0, 'unmatched' => 0];
     }
 }

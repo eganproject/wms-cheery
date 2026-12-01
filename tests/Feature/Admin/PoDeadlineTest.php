@@ -4,7 +4,9 @@ namespace Tests\Feature\Admin;
 
 use App\Models\Product;
 use App\Models\ProductPoPeriod;
+use App\Models\SewingBatch;
 use App\Models\ShipmentOrder;
+use App\Models\Supplier;
 use App\Models\User;
 use App\Services\OrderPlanner;
 use Database\Seeders\RolePermissionSeeder;
@@ -176,6 +178,44 @@ class PoDeadlineTest extends TestCase
 
         $this->actingAs($this->admin)->get(route('admin.orders.deadlines.production'))
             ->assertOk()->assertSee('Belum ada');
+    }
+
+    public function test_production_plan_nets_out_pieces_already_in_process(): void
+    {
+        $helena = Product::where('sku', 'Helena 3')->first();
+        $tailor = Supplier::create(['code' => 'SUP-1', 'name' => 'Penjahit Sri', 'is_active' => true, 'is_tailor' => true]);
+        $batch = function (?Supplier $supplier, int $quantity, bool $closed = false) use ($helena) {
+            $batch = SewingBatch::create([
+                'code' => SewingBatch::nextCode(), 'supplier_id' => $supplier?->id, 'date' => '2026-06-10',
+                'sent_at' => $supplier ? '2026-06-10' : null, 'user_id' => $this->admin->id,
+                'closed_at' => $closed ? now() : null, 'close_reason' => $closed ? 'rusak' : null,
+            ]);
+            $batch->items()->create(['product_id' => $helena->id, 'quantity' => $quantity]);
+        };
+        $batch(null, 1);            // hasil potong di gudang
+        $batch($tailor, 1);         // di penjahit
+        $batch($tailor, 5, true);   // ditutup: tidak dihitung
+
+        $plan = $this->actingAs($this->admin)
+            ->get(route('admin.orders.deadlines.production', ['tanggal' => '2026-06-12,2026-06-13']))
+            ->assertOk()
+            ->assertSee('Tertutup WIP')
+            ->viewData('plan');
+
+        $row = $plan->rows->firstWhere('sku', 'Helena 3');
+        // Stok 0. JX01 (8 Juni, tidak dipilih) memakai 1 WIP dulu; sisa 1 WIP untuk 12 Juni, 13 Juni kurang 1.
+        $this->assertSame(2, $row['needed']);
+        $this->assertSame(0, $row['covered']);
+        $this->assertSame(1, $row['wip_warehouse']);
+        $this->assertSame(1, $row['wip_tailor']);
+        $this->assertSame(1, $row['from_wip']);
+        $this->assertSame(2, $row['short_stock']);
+        $this->assertSame(1, $row['short']);
+        $this->assertSame(['2026-06-12' => 0, '2026-06-13' => 1], $row['short_days']);
+        $this->assertSame(1, $plan->totals['from_wip']);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.orders.deadlines.production.excel', ['tanggal' => '2026-06-12,2026-06-13']))->assertOk();
     }
 
     public function test_production_plan_exports_excel_and_pdf(): void

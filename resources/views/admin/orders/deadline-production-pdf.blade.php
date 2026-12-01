@@ -43,13 +43,14 @@
 
     <h1>Rencana Produksi PO</h1>
     <p class="muted small">{{ $description }}<br>
-        Stok dipakai lebih dulu oleh resi yang batas kirimnya lebih awal, termasuk tanggal yang tidak dipilih.</p>
+        Stok lalu WIP (hasil potong di gudang + di penjahit) dipakai lebih dulu oleh resi yang batas kirimnya lebih awal, termasuk tanggal yang tidak dipilih.</p>
 
     <table class="summary">
         <tr>
             <td><span class="muted small">Resi</span><br><span class="value">{{ $num($totals['orders']) }}</span></td>
             <td><span class="muted small">Total dibutuhkan</span><br><span class="value">{{ $num($totals['needed']) }}</span> <span class="small muted">unit · {{ $num($totals['products']) }} barang</span></td>
             <td><span class="muted small">Tertutup stok</span><br><span class="value">{{ $num($totals['covered']) }}</span></td>
+            <td><span class="muted small">Tertutup WIP</span><br><span class="value">{{ $num($totals['from_wip']) }}</span></td>
             <td><span class="muted small">Harus diproduksi</span><br><span class="value" style="color:#b42318">{{ $num($totals['short']) }}</span></td>
         </tr>
     </table>
@@ -67,6 +68,7 @@
                 <th class="right">Total</th>
                 <th class="right">Stok</th>
                 <th class="right">Tgl lain</th>
+                <th class="right">WIP</th>
                 <th class="right">Harus diproduksi</th>
             </tr>
         </thead>
@@ -83,6 +85,7 @@
                     <td class="right"><strong>{{ $num($row['needed']) }}</strong></td>
                     <td class="right">{{ $row['stock'] === null ? '–' : $num($row['available']) }}</td>
                     <td class="right">{{ $row['earlier'] ? $num($row['earlier']) : '–' }}</td>
+                    <td class="right">{{ $row['wip'] ? $num($row['wip']) : '–' }}</td>
                     <td class="right {{ $row['short'] > 0 ? 'short' : 'muted' }}">{{ $num($row['short']) }}</td>
                 </tr>
             @endforeach
@@ -97,6 +100,7 @@
                 <td class="right">{{ $num($totals['needed']) }}</td>
                 <td></td>
                 <td class="right">{{ $num($plan->rows->sum('earlier')) }}</td>
+                <td class="right">{{ $num($plan->rows->sum('wip')) }}</td>
                 <td class="right short">{{ $num($totals['short']) }}</td>
             </tr>
         </tbody>
