@@ -18,8 +18,11 @@
                 <x-ui.badge variant="danger">Terlambat</x-ui.badge>
             @endif
             @unless ($disposal->isReturnCancelled())
-                <x-ui.button :href="route('admin.disposals.delivery-note', $disposal)" variant="secondary" icon="document" data-no-ajax>
-                    Surat Jalan
+                <x-ui.button :href="route('admin.disposals.delivery-note', $disposal)" variant="secondary" icon="printer" target="_blank" data-no-ajax>
+                    Cetak Surat Jalan
+                </x-ui.button>
+                <x-ui.button :href="route('admin.disposals.delivery-note', ['disposal' => $disposal, 'unduh' => 1])" variant="ghost" icon="download" title="Unduh PDF surat jalan" data-no-ajax>
+                    Unduh
                 </x-ui.button>
             @endunless
             @if ($canAct)

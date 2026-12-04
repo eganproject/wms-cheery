@@ -670,7 +670,7 @@ class DamagedStockController extends Controller implements HasMiddleware
      * Surat jalan retur untuk dikirim bersama barangnya: bukti bagi pemasok,
      * dan nomor yang dicocokkan saat barang penggantinya datang.
      */
-    public function deliveryNote(DamagedDisposal $disposal): \Illuminate\Http\Response|RedirectResponse
+    public function deliveryNote(Request $request, DamagedDisposal $disposal): \Illuminate\Http\Response|RedirectResponse
     {
         if (! $disposal->tracksSupplierReturn()) {
             return back()->with('error', 'Surat jalan hanya untuk retur ke pemasok yang sudah diproses.');
@@ -678,10 +678,14 @@ class DamagedStockController extends Controller implements HasMiddleware
 
         $disposal->load('items.product', 'supplier', 'user');
 
-        return \Barryvdh\DomPDF\Facade\Pdf::loadView('admin.disposals.delivery-note-pdf', [
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('admin.disposals.delivery-note-pdf', [
             'disposal' => $disposal,
             'qr' => \App\Support\QrCode::file(route('admin.disposals.show', $disposal)),
-        ])->setPaper('a4')->download('surat-jalan-retur-'.$disposal->code.'.pdf');
+        ])->setPaper('a4');
+        $filename = 'surat-jalan-retur-'.$disposal->code.'.pdf';
+
+        // Default dibuka di tab baru (inline) supaya bisa langsung dicetak; ?unduh=1 untuk menyimpan file.
+        return $request->boolean('unduh') ? $pdf->download($filename) : $pdf->stream($filename);
     }
 
     public function saveReturnSettings(Request $request): RedirectResponse

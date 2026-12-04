@@ -237,7 +237,7 @@ class SupplierReturnTrackingTest extends TestCase
         $this->assertSame(40, $this->product->refresh()->stock);
     }
 
-    public function test_the_delivery_note_downloads_as_pdf(): void
+    public function test_the_delivery_note_opens_for_printing_and_can_be_downloaded(): void
     {
         $disposal = $this->processedReturn(10);
 
@@ -245,6 +245,14 @@ class SupplierReturnTrackingTest extends TestCase
 
         $response->assertOk();
         $this->assertStringContainsString('application/pdf', $response->headers->get('Content-Type'));
+        $this->assertStringStartsWith('inline', $response->headers->get('Content-Disposition'));
+
+        $download = $this->actingAs($this->admin)->get(route('admin.disposals.delivery-note', ['disposal' => $disposal, 'unduh' => 1]));
+        $download->assertOk();
+        $this->assertStringStartsWith('attachment', $download->headers->get('Content-Disposition'));
+
+        $this->actingAs($this->admin)->get(route('admin.disposals.show', $disposal))
+            ->assertOk()->assertSee('Cetak Surat Jalan');
     }
 
     public function test_the_inbound_form_lists_open_returns_per_supplier(): void
