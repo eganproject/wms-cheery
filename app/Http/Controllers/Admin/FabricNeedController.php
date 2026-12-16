@@ -3,6 +3,10 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Fabric;
+use App\Models\Product;
+use App\Models\ShipmentOrder;
+use App\Models\Supplier;
 use App\Services\OrderPlanner;
 use App\Services\TableExport;
 use App\Support\FabricNeeds;
@@ -22,6 +26,30 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class FabricNeedController extends Controller implements HasMiddleware
 {
+    /** Saringan status per jenis kain. */
+    public const STATUSES = [
+        'kurang' => 'Kurang',
+        'cukup' => 'Cukup',
+        'menipis' => 'Cukup, sisa di bawah minimum',
+        'cutting' => 'Ada yang masih di Cutting',
+    ];
+
+    public const SORTS = [
+        '' => 'Kurang terbanyak',
+        'kebutuhan' => 'Kebutuhan terbesar',
+        'diproduksi' => 'Sisa diproduksi terbanyak',
+        'stok' => 'Stok kain tersedikit',
+        'sisa' => 'Sisa setelahnya terkecil',
+        'sku' => 'SKU kain A–Z',
+        'nama' => 'Nama kain A–Z',
+    ];
+
+    /** Semua saringan halaman ini, untuk tombol reset dan tautan. */
+    public const FILTER_KEYS = [
+        'jenis', 'tahap', 'dari', 'sampai', 'store', 'courier',
+        'barang', 'kategori', 'kain', 'pemasok', 'satuan', 'status', 'urut',
+    ];
+
     public static function middleware(): array
     {
         return [new Middleware('can:fabrics.view')];
@@ -33,6 +61,12 @@ class FabricNeedController extends Controller implements HasMiddleware
 
         return view('admin.fabric-needs.index', $this->data($request) + [
             'kinds' => PoDeadlineController::KINDS,
+            'stages' => PoDeadlineController::STAGES,
+            'stores' => ShipmentOrder::filterOptions('store_name'),
+            'couriers' => ShipmentOrder::filterOptions('courier'),
+            'categories' => Product::query()->whereNotNull('category')->where('category', '!=', '')->distinct()->orderBy('category')->pluck('category'),
+            'suppliers' => Supplier::query()->whereIn('id', Fabric::query()->whereNotNull('supplier_id')->select('supplier_id'))->orderBy('name')->get(['id', 'name']),
+            'units' => Fabric::query()->whereNotNull('unit')->distinct()->orderBy('unit')->pluck('unit'),
         ]);
     }
 
@@ -76,18 +110,30 @@ class FabricNeedController extends Controller implements HasMiddleware
     protected function data(Request $request): array
     {
         $kind = array_key_exists((string) $request->input('jenis'), PoDeadlineController::KINDS) ? (string) $request->input('jenis') : 'po';
+        $stage = array_key_exists((string) $request->input('tahap'), PoDeadlineController::STAGES) ? (string) $request->input('tahap') : '';
         $deadlines = app(PoDeadlineController::class);
-        $base = fn () => $deadlines->base($request, $kind, '');
+        $base = fn () => $deadlines->base($request, $kind, $stage);
 
         [$from, $to] = $this->period($request, $base);
         $dates = ProductionPlan::datesFrom(null, $from->format('Y-m-d'), $to->format('Y-m-d'));
         $plan = ProductionPlan::for($base, $dates, PackingList::BY_PRODUCT);
 
-        $needs = FabricNeeds::from($plan);
+        $needs = FabricNeeds::from($plan, $this->productIds($request));
+        $needs = $this->filterFabrics($needs, $request)
+            ->sortBy(array_key_exists((string) $request->input('urut'), self::SORTS) ? (string) $request->input('urut') : '');
 
         $description = collect([
             'Jenis: '.PoDeadlineController::KINDS[$kind],
+            $stage !== '' ? 'Tahap: '.PoDeadlineController::STAGES[$stage] : null,
             'Batas kirim: '.PoDeadlineController::describeDates($dates),
+            $request->filled('store') ? 'Toko: '.$request->string('store') : null,
+            $request->filled('courier') ? 'Kurir: '.$request->string('courier') : null,
+            $request->filled('barang') ? 'Barang: '.$request->string('barang') : null,
+            $request->filled('kategori') ? 'Kategori: '.$request->string('kategori') : null,
+            $request->filled('kain') ? 'Kain: '.$request->string('kain') : null,
+            $request->filled('pemasok') ? 'Pemasok: '.(Supplier::query()->whereKey((int) $request->input('pemasok'))->value('name') ?? '—') : null,
+            $request->filled('satuan') ? 'Satuan: '.$request->string('satuan') : null,
+            isset(self::STATUSES[(string) $request->input('status')]) ? 'Status: '.self::STATUSES[(string) $request->input('status')] : null,
             'Dikurangi hasil potong (gudang & penjahit) & kain di Cutting',
         ])->filter()->implode(' · ');
 
@@ -95,11 +141,75 @@ class FabricNeedController extends Controller implements HasMiddleware
             'needs' => $needs,
             'plan' => $plan,
             'kind' => $kind,
+            'stage' => $stage,
             'from' => $from,
             'to' => $to,
             'description' => $description,
-            'productionUrl' => route('admin.orders.deadlines.production', ['dari' => $from->format('Y-m-d'), 'sampai' => $to->format('Y-m-d'), 'jenis' => $kind]),
+            'activeFilters' => collect(self::FILTER_KEYS)->filter(fn (string $key) => $request->filled($key))->count(),
+            'productionUrl' => route('admin.orders.deadlines.production', array_filter([
+                'dari' => $from->format('Y-m-d'),
+                'sampai' => $to->format('Y-m-d'),
+                'jenis' => $kind,
+                'tahap' => $stage,
+                'store' => $request->input('store'),
+                'courier' => $request->input('courier'),
+            ], fn ($value) => filled($value))),
         ];
+    }
+
+    /**
+     * Saringan barang (cari SKU / nama, kategori). Null bila tidak disaring.
+     *
+     * @return \Illuminate\Support\Collection<int, int>|null
+     */
+    protected function productIds(Request $request): ?\Illuminate\Support\Collection
+    {
+        if (! $request->filled('barang') && ! $request->filled('kategori')) {
+            return null;
+        }
+
+        return Product::query()
+            ->when($request->filled('barang'), fn ($query) => $query->search(trim((string) $request->input('barang'))))
+            ->when($request->filled('kategori'), fn ($query) => $query->where('category', (string) $request->input('kategori')))
+            ->pluck('id');
+    }
+
+    /** Saringan per jenis kain: cari kain, pemasok, satuan, status. */
+    protected function filterFabrics(FabricNeeds $needs, Request $request): FabricNeeds
+    {
+        $term = mb_strtolower(trim((string) $request->input('kain')));
+        $supplier = $request->filled('pemasok') ? (int) $request->input('pemasok') : null;
+        $unit = (string) $request->input('satuan');
+        $status = (string) $request->input('status');
+
+        if ($term === '' && $supplier === null && $unit === '' && ! isset(self::STATUSES[$status])) {
+            return $needs;
+        }
+
+        return $needs->filter(function (array $row) use ($term, $supplier, $unit, $status) {
+            /** @var Fabric $fabric */
+            $fabric = $row['fabric'];
+
+            if ($term !== '' && ! str_contains(mb_strtolower($fabric->sku.' '.$fabric->name.' '.$fabric->color), $term)) {
+                return false;
+            }
+
+            if ($supplier !== null && (int) $fabric->supplier_id !== $supplier) {
+                return false;
+            }
+
+            if ($unit !== '' && $fabric->unit !== $unit) {
+                return false;
+            }
+
+            return match ($status) {
+                'kurang' => $row['short'] > 0,
+                'cukup' => $row['short'] <= 0,
+                'menipis' => $row['short'] <= 0 && $row['after'] < (float) $fabric->min_stock,
+                'cutting' => $row['in_cutting'] > 0,
+                default => true,
+            };
+        });
     }
 
     /**

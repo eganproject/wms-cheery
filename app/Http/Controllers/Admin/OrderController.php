@@ -190,12 +190,12 @@ class OrderController extends Controller implements HasMiddleware
     {
         $planner->refresh();
 
-        $stage = (string) ($request->input('stage') ?? $request->input('status'));
-        $stage = ShipmentOrder::LEGACY_STAGES[$stage] ?? $stage;
-        $stage = array_key_exists($stage, ShipmentOrder::STAGES) ? $stage : '';
+        $stage = self::stageFrom($request);
+        $ids = self::selectedIds($request);
 
-        $query = fn () => $this->filtered($request, stage: $stage)
-            ->atStage($stage)
+        // Dari aksi massal: hanya pesanan yang dicentang (bila tidak memilih
+        // seluruh hasil saringan).
+        $query = fn () => ($ids !== null ? ShipmentOrder::query()->whereIn('shipment_orders.id', $ids) : $this->selection($request))
             ->tap(fn (Builder $query) => $this->sort($query, $this->sortFor($request, $stage)));
 
         $orders = function () use ($query) {
@@ -256,9 +256,11 @@ class OrderController extends Controller implements HasMiddleware
             }
         };
 
-        $notes = collect(['Tahap: '.(self::STAGE_LABELS[$stage] ?? 'Semua')])
-            ->merge($this->filterNotes($request, stage: $stage))
-            ->implode(' · ');
+        $notes = $ids !== null
+            ? count($ids).' pesanan yang dipilih'
+            : collect(['Tahap: '.(self::STAGE_LABELS[$stage] ?? 'Semua')])
+                ->merge($this->filterNotes($request, stage: $stage))
+                ->implode(' · ');
 
         return TableExport::make('Daftar Pesanan')
             ->note($notes)
@@ -301,6 +303,46 @@ class OrderController extends Controller implements HasMiddleware
                 ['Terdaftar di Master', 'text'],
             ], $items())
             ->download('pesanan-'.now()->format('Y-m-d-Hi').'.xlsx');
+    }
+
+    /** Tab yang sedang dibuka (`stage`, atau `status` dari tautan lama). */
+    public static function stageFrom(Request $request): string
+    {
+        $stage = (string) ($request->input('stage') ?? $request->input('status'));
+        $stage = ShipmentOrder::LEGACY_STAGES[$stage] ?? $stage;
+
+        return array_key_exists($stage, ShipmentOrder::STAGES) ? $stage : '';
+    }
+
+    /**
+     * Pesanan yang tampil di daftar untuk tab dan saringan yang sedang aktif:
+     * sasaran "pilih seluruh hasil saringan" pada aksi massal.
+     */
+    public function selection(Request $request): Builder
+    {
+        $stage = self::stageFrom($request);
+
+        return $this->filtered($request, stage: $stage)->atStage($stage);
+    }
+
+    /**
+     * Id pesanan yang dicentang pada aksi massal, atau null bila yang dipilih
+     * adalah seluruh hasil saringan (atau bukan dari aksi massal).
+     *
+     * @return array<int, int>|null
+     */
+    public static function selectedIds(Request $request): ?array
+    {
+        if ($request->input('scope') !== 'selected') {
+            return null;
+        }
+
+        return collect((array) $request->input('ids', []))
+            ->filter(fn ($id) => ctype_digit((string) $id))
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
     }
 
     /**

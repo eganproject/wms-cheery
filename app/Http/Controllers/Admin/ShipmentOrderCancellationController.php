@@ -5,10 +5,8 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Outbound;
 use App\Models\ShipmentOrder;
-use App\Services\ApprovalService;
-use App\Services\StockService;
+use App\Services\ShipmentOrderCanceller;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
@@ -24,7 +22,7 @@ use Illuminate\Routing\Controllers\Middleware;
  */
 class ShipmentOrderCancellationController extends Controller implements HasMiddleware
 {
-    public function __construct(protected StockService $stock, protected ApprovalService $approvals)
+    public function __construct(protected ShipmentOrderCanceller $canceller)
     {
     }
 
@@ -57,27 +55,9 @@ class ShipmentOrderCancellationController extends Controller implements HasMiddl
         }
 
         $outbound = $order->outbound;
-        $shipped = (bool) $outbound?->isPosted();
 
         try {
-            DB::transaction(function () use ($order, $outbound, $request, $reason) {
-                if ($outbound?->isPosted()) {
-                    // Sudah serah terima hari ini: stoknya dikembalikan.
-                    $this->stock->reverseOutbound(
-                        $outbound,
-                        "Batal kirim {$outbound->code} · resi {$order->tracking_number} dibatalkan: {$reason}",
-                    );
-                } elseif ($outbound?->isPending()) {
-                    // Jangan sampai pengajuannya disetujui setelah pesanannya batal.
-                    $this->approvals->withdraw($outbound);
-                }
-
-                $order->forceFill([
-                    'cancelled_at' => now(),
-                    'cancelled_by' => $request->user()->id,
-                    'cancellation_reason' => $reason,
-                ])->save();
-            });
+            $shipped = $this->canceller->cancel($order, $reason, $request->user()->id);
         } catch (ValidationException $exception) {
             return $this->backToStatus($request)->with('error', collect($exception->errors())->flatten()->implode(' '));
         }
@@ -89,11 +69,7 @@ class ShipmentOrderCancellationController extends Controller implements HasMiddl
 
     public function destroy(Request $request, ShipmentOrder $order): RedirectResponse
     {
-        $order->forceFill([
-            'cancelled_at' => null,
-            'cancelled_by' => null,
-            'cancellation_reason' => null,
-        ])->save();
+        $this->canceller->restore($order);
 
         return $this->backToStatus($request)->with(
             'success',

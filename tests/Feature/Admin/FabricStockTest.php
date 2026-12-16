@@ -317,6 +317,53 @@ class FabricStockTest extends TestCase
         $this->assertSame(0, $fabric->usages()->count());
     }
 
+    public function test_fabric_needs_can_be_filtered_by_order_product_and_fabric(): void
+    {
+        $gamis = Product::create(['sku' => 'Gamis 1', 'name' => 'Gamis', 'unit' => 'pcs', 'min_stock' => 0, 'category' => 'Gamis']);
+        $tunik = Product::create(['sku' => 'Tunik 1', 'name' => 'Tunik', 'unit' => 'pcs', 'min_stock' => 0, 'category' => 'Tunik']);
+        ProductPoPeriod::create(['product_id' => $gamis->id, 'starts_at' => '2026-01-01 00:00', 'days' => 7]);
+        ProductPoPeriod::create(['product_id' => $tunik->id, 'starts_at' => '2026-01-01 00:00', 'days' => 7]);
+
+        $header = ['Order ID', 'Tracking ID', 'Seller SKU', 'Quantity', 'Normal or Pre-order', 'Created Time', 'Paid Time', 'Delivery Option', 'Shipping Provider Name'];
+        $rows = [
+            ['1', 'JX01', 'Gamis 1', '3', 'Pre-order', '10/06/2026 10:00:00', '10/06/2026 10:00:00', 'Standar', 'J&T'],
+            ['2', 'JX02', 'Tunik 1', '2', 'Pre-order', '10/06/2026 10:00:00', '10/06/2026 10:00:00', 'Standar', 'SPX'],
+        ];
+        $path = tempnam(sys_get_temp_dir(), 'tiktok').'.csv';
+        file_put_contents($path, collect([$header, ...$rows])->map(fn ($row) => implode(',', $row))->implode("\n"));
+        $this->actingAs($this->admin)->post(route('admin.imports.store'), [
+            'file' => new UploadedFile($path, 'Untuk Dikirim.csv', 'text/csv', null, true),
+        ])->assertSessionHas('success');
+        app(OrderPlanner::class)->refresh(force: true);
+
+        $supplier = Supplier::create(['code' => 'SUP-1', 'name' => 'Toko Kain', 'is_active' => true]);
+        $toyobo = $this->fabric(['supplier_id' => $supplier->id]);
+        $katun = $this->fabric(['sku' => 'KTN-PTH', 'name' => 'Katun', 'color' => 'Putih', 'unit' => 'yard']);
+        $this->receive($toyobo, 100, 1);
+        $this->actingAs($this->admin)->put(route('admin.fabrics.usages', $toyobo), ['usages' => [$gamis->id => '2']]);
+        $this->actingAs($this->admin)->put(route('admin.fabrics.usages', $katun), ['usages' => [$tunik->id => '1']]);
+
+        $skus = fn (array $query) => $this->actingAs($this->admin)->get(route('admin.fabric-needs.index', $query))
+            ->assertOk()->viewData('needs')->rows->map(fn ($row) => $row['fabric']->sku)->sort()->values()->all();
+
+        $this->assertSame(['KTN-PTH', 'TYB-HTM'], $skus([]));
+        $this->assertSame(['KTN-PTH'], $skus(['status' => 'kurang']));
+        $this->assertSame(['TYB-HTM'], $skus(['status' => 'cukup']));
+        $this->assertSame(['TYB-HTM'], $skus(['pemasok' => $supplier->id]));
+        $this->assertSame(['KTN-PTH'], $skus(['satuan' => 'yard']));
+        $this->assertSame(['KTN-PTH'], $skus(['kain' => 'putih']));
+        $this->assertSame(['TYB-HTM'], $skus(['barang' => 'gamis']));
+        $this->assertSame(['KTN-PTH'], $skus(['kategori' => 'Tunik']));
+
+        $courier = \App\Models\ShipmentOrder::where('tracking_number', 'JX02')->value('courier');
+        if ($courier) {
+            $this->assertSame(['KTN-PTH'], $skus(['courier' => $courier]));
+        }
+
+        $this->actingAs($this->admin)->get(route('admin.fabric-needs.index', ['urut' => 'sku', 'tahap' => 'belum-qc']))->assertOk();
+        $this->actingAs($this->admin)->get(route('admin.fabric-needs.export', ['status' => 'kurang']))->assertOk();
+    }
+
     public function test_fabric_photo_can_be_uploaded_replaced_and_removed(): void
     {
         Storage::fake('public');

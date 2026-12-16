@@ -35,11 +35,17 @@ class FabricNeeds
     ) {
     }
 
-    public static function from(ProductionPlan $plan): self
+    /**
+     * @param  Collection<int, int>|null  $productIds  hanya barang ini (saringan barang); null = semua
+     */
+    public static function from(ProductionPlan $plan, ?Collection $productIds = null): self
     {
+        $allowed = $productIds?->flip();
+
         // Kekurangan sebelum WIP: Kebutuhan Kain mengurangi WIP sendiri di bawah.
         $short = $plan->rows
             ->filter(fn (array $row) => $row['short_stock'] > 0 && $row['product_id'] !== null)
+            ->filter(fn (array $row) => $allowed === null || $allowed->has($row['product_id']))
             ->keyBy('product_id')
             ->map(fn (array $row) => ['short' => $row['short_stock']] + $row);
 
@@ -116,6 +122,41 @@ class FabricNeeds
             'missing' => $missing->count(),
             'missing_units' => (int) $missing->sum('short'),
         ]);
+    }
+
+    /**
+     * Saring baris per jenis kain (cari kain, pemasok, status, ...). Angka
+     * jenis kain dihitung ulang dari baris yang tersisa; angka barang tetap,
+     * karena barang yang harus diproduksi tidak berubah oleh saringan kain.
+     *
+     * @param  \Closure(array<string, mixed>): bool  $keep
+     */
+    public function filter(\Closure $keep): self
+    {
+        $rows = $this->rows->filter($keep)->values();
+
+        return new self($rows, $this->missing, [
+            'fabrics' => $rows->count(),
+            'short_fabrics' => $rows->where('short', '>', 0)->count(),
+        ] + $this->totals);
+    }
+
+    /**
+     * Urutkan baris per jenis kain.
+     */
+    public function sortBy(string $sort): self
+    {
+        $rows = match ($sort) {
+            'kebutuhan' => $this->rows->sortBy([['need', 'desc'], ['short', 'desc']]),
+            'stok' => $this->rows->sortBy([['stock', 'asc'], ['short', 'desc']]),
+            'sisa' => $this->rows->sortBy([['after', 'asc']]),
+            'diproduksi' => $this->rows->sortBy([['units', 'desc'], ['need', 'desc']]),
+            'sku' => $this->rows->sortBy(fn (array $row) => mb_strtolower($row['fabric']->sku)),
+            'nama' => $this->rows->sortBy(fn (array $row) => mb_strtolower($row['fabric']->displayName())),
+            default => $this->rows,
+        };
+
+        return new self($rows->values(), $this->missing, $this->totals);
     }
 
     /**
