@@ -38,6 +38,7 @@ use App\Http\Controllers\Admin\OrderPriorityController;
 use App\Http\Controllers\Admin\PoDeadlineController;
 use App\Http\Controllers\Admin\PoPeriodController;
 use App\Http\Controllers\Admin\ShipmentOrderDeadlineController;
+use App\Http\Controllers\Admin\OrderBulkController;
 use App\Http\Controllers\Admin\OrderController;
 use App\Http\Controllers\Admin\OrderSubstitutionController;
 use App\Http\Controllers\Admin\OwnerReportController;
@@ -255,6 +256,9 @@ Route::middleware('auth')
 
         // Import resi dari TikTok Shop
         Route::get('orders/export', [OrderController::class, 'export'])->name('orders.export');
+        Route::get('orders/bulk/summary', [OrderBulkController::class, 'summary'])->name('orders.bulk.summary');
+        Route::post('orders/bulk/export', [OrderController::class, 'export'])->name('orders.bulk.export');
+        Route::post('orders/bulk', [OrderBulkController::class, 'store'])->name('orders.bulk');
         Route::get('orders/unknown-skus/export', [OrderController::class, 'exportUnknownSkus'])->name('orders.unknown-skus.export');
         Route::get('orders/priority', [OrderPriorityController::class, 'create'])->name('orders.priority');
         Route::post('orders/priority', [OrderPriorityController::class, 'store'])->name('orders.priority.store');

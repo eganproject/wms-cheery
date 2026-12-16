@@ -368,12 +368,125 @@
             @endif
         </form>
 
+        {{--
+            Pilih banyak pesanan untuk aksi massal. Centang per baris, centang
+            judul kolom untuk satu halaman, lalu "pilih seluruh hasil saringan"
+            untuk semua halaman. Jumlah pesanan, unit, dan SKU pilihan tampil
+            di bilah aksi.
+        --}}
+        @php
+            $bulkFilters = array_filter(request()->only([...OrderController::FILTER_KEYS, 'status']), fn ($value) => filled($value));
+            $bulkRows = collect($orders->items())->mapWithKeys(fn ($order) => [$order->id => [
+                'u' => (int) $order->totalQuantity(),
+                's' => $order->items->pluck('sku')->unique()->values()->all(),
+                'g' => OrderController::STAGE_LABELS[$order->stage()] ?? '',
+            ]]);
+        @endphp
+        <div x-data="orderBulk({
+                ids: @js(collect($orders->items())->pluck('id')->all()),
+                rows: @js($bulkRows),
+                total: {{ $orders->total() }},
+                key: @js(collect(request()->query())->except(['page', 'per_page', 'sort'])->sortKeys()->toJson()),
+                summaryUrl: @js(route('admin.orders.bulk.summary', request()->query())),
+             })" data-order-bulk>
+            <div x-show="count > 0" x-cloak data-bulk-bar
+                 class="sticky top-[calc(var(--navbar-height)+0.5rem)] z-20 mx-4 my-3 rounded-lg border border-blue-300 bg-blue-50 px-4 py-3 shadow-sm">
+                <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                    <div class="min-w-0">
+                        <p class="text-sm font-semibold text-blue-900" x-text="headline"></p>
+                        <p class="mt-0.5 text-xs text-blue-900/80" x-show="detail" x-text="detail" data-bulk-detail></p>
+                        <p class="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-blue-800/80">
+                            <template x-if="! allFiltered && offPage > 0">
+                                <span x-text="`${offPage} di antaranya dari halaman lain`"></span>
+                            </template>
+                            <template x-if="! allFiltered && pageChosen && total > ids.length">
+                                <button type="button" x-on:click="chooseEverything()"
+                                        class="font-medium text-blue-700 underline underline-offset-4 hover:text-blue-900"
+                                        x-text="`Pilih seluruh ${new Intl.NumberFormat('id-ID').format(total)} pesanan sesuai saringan`"></button>
+                            </template>
+                            <button type="button" x-on:click="clearAll()" class="font-medium text-blue-700 underline underline-offset-4 hover:text-blue-900">Batalkan pilihan</button>
+                        </p>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2">
+                        {{-- Unduhan berkas: data-no-ajax, tidak lewat navigasi AJAX. --}}
+                        <form method="POST" action="{{ route('admin.orders.bulk.export') }}" data-no-ajax>
+                            @csrf
+                            @include('admin.orders.partials.bulk-selection', ['filters' => $bulkFilters])
+                            <button type="submit" class="btn btn-default" title="Unduh Excel pesanan yang dipilih beserta isi barangnya">
+                                <x-icon name="document" class="h-4 w-4" /> Export Excel
+                            </button>
+                        </form>
+                        @can('imports.create')
+                            <button type="button" class="btn btn-default" x-on:click="open('deadline')" :class="panel === 'deadline' && 'ring-2 ring-blue-300'">
+                                <x-icon name="clock" class="h-4 w-4" /> Batas kirim
+                            </button>
+                        @endcan
+                        @can('imports.cancel')
+                            <button type="button" class="btn btn-default text-red-600" x-on:click="open('cancel')" :class="panel === 'cancel' && 'ring-2 ring-red-300'">
+                                <x-icon name="x-circle" class="h-4 w-4" /> Tandai batal
+                            </button>
+                            <form method="POST" action="{{ route('admin.orders.bulk') }}"
+                                  x-on:submit="if (! confirm(`Cabut pembatalan ${count} pesanan yang dipilih? Yang tidak sedang batal dilewati.`)) { $event.preventDefault() } else { forget() }">
+                                @csrf
+                                <input type="hidden" name="action" value="restore">
+                                @include('admin.orders.partials.bulk-selection', ['filters' => $bulkFilters])
+                                <button type="submit" class="btn btn-default"><x-icon name="refresh" class="h-4 w-4" /> Cabut batal</button>
+                            </form>
+                        @endcan
+                        <button type="button" x-on:click="clearAll()" title="Batalkan pilihan" class="btn btn-ghost btn-icon text-blue-800">
+                            <x-icon name="close" class="h-4 w-4" />
+                        </button>
+                    </div>
+                </div>
+
+                @can('imports.create')
+                    <div x-show="panel === 'deadline'" x-cloak class="mt-3 flex flex-col gap-2 border-t border-blue-200 pt-3 sm:flex-row sm:items-end">
+                        <form method="POST" action="{{ route('admin.orders.bulk') }}" class="flex flex-wrap items-end gap-2" x-on:submit="forget()">
+                            @csrf
+                            <input type="hidden" name="action" value="deadline">
+                            @include('admin.orders.partials.bulk-selection', ['filters' => $bulkFilters])
+                            <label class="block">
+                                <span class="mb-1 block text-xs text-ink-600">Batas kirim baru</span>
+                                <input type="datetime-local" name="ship_by" required class="form-control w-56" value="{{ now()->endOfDay()->format('Y-m-d\TH:i') }}">
+                            </label>
+                            <button type="submit" class="btn btn-primary"><x-icon name="check" class="h-4 w-4" /> <span x-text="`Terapkan ke ${count} pesanan`"></span></button>
+                        </form>
+                        <form method="POST" action="{{ route('admin.orders.bulk') }}"
+                              x-on:submit="if (! confirm(`Kembalikan batas kirim ${count} pesanan ke hitungan sistem?`)) { $event.preventDefault() } else { forget() }">
+                            @csrf
+                            <input type="hidden" name="action" value="deadline_reset">
+                            @include('admin.orders.partials.bulk-selection', ['filters' => $bulkFilters])
+                            <button type="submit" class="btn btn-ghost">Kembalikan ke hitungan sistem</button>
+                        </form>
+                        <p class="text-[11px] text-ink-500 sm:ml-auto sm:max-w-xs">Hanya resi yang belum dikirim dan tidak batal yang diubah.</p>
+                    </div>
+                @endcan
+
+                @can('imports.cancel')
+                    <div x-show="panel === 'cancel'" x-cloak class="mt-3 border-t border-blue-200 pt-3">
+                        <form method="POST" action="{{ route('admin.orders.bulk') }}" class="flex flex-wrap items-end gap-2"
+                              x-on:submit="if (! confirm(`Tandai batal ${count} pesanan yang dipilih?`)) { $event.preventDefault() } else { forget() }">
+                            @csrf
+                            <input type="hidden" name="action" value="cancel">
+                            @include('admin.orders.partials.bulk-selection', ['filters' => $bulkFilters])
+                            <label class="block min-w-64 flex-1">
+                                <span class="mb-1 block text-xs text-ink-600">Alasan pembatalan</span>
+                                <input type="text" name="cancellation_reason" required maxlength="255" placeholder="Mis. dibatalkan pembeli" class="form-control w-full">
+                            </label>
+                            <button type="submit" class="btn btn-danger"><x-icon name="x-circle" class="h-4 w-4" /> <span x-text="`Tandai batal ${count} pesanan`"></span></button>
+                        </form>
+                        <p class="mt-1.5 text-[11px] text-ink-500">Aturannya sama dengan Tandai batal per baris. Yang sudah batal, sudah diserahkan ke kurir, atau di-QC kemas bukan hari ini dilewati.</p>
+                    </div>
+                @endcan
+            </div>
+
         {{-- Tiap pesanan: baris judul (resi, toko, waktu) lalu baris isi (barang, pengiriman, status, aksi). --}}
         <div class="overflow-x-auto">
             <table class="min-w-full text-sm" data-order-list>
                 <thead class="bg-ink-50 text-left text-[13px] text-ink-500">
                     <tr>
-                        <th class="h-8 px-4 py-0 font-normal"><span class="inline-flex items-center gap-1">Barang Dipesan <x-ui.hint text="SKU dan jumlah per pesanan. SKU berwarna kuning belum terdaftar di master barang." /></span></th>
+                        <th class="h-8 px-4 py-0 font-normal"><span class="inline-flex items-center gap-1">@if ($orders->isNotEmpty())<input type="checkbox" :checked="pageChosen" :indeterminate="pageSome" x-on:change="togglePage()" title="Pilih semua pesanan di halaman ini" aria-label="Pilih semua pesanan di halaman ini" data-bulk-page class="mr-2 h-4 w-4 rounded border-ink-300 text-ink-950 focus:ring-ink-950">@endif Barang Dipesan <x-ui.hint text="SKU dan jumlah per pesanan. SKU berwarna kuning belum terdaftar di master barang." /></span></th>
                         <th class="h-8 px-3 py-0 font-normal"><span class="inline-flex items-center gap-1">Pengiriman <x-ui.hint text="Ekspedisi, metode kirim, nama pembeli, dan catatan pembeli dari berkas import." /></span></th>
                         <th class="h-8 px-3 py-0 font-normal"><span class="inline-flex items-center gap-1">Status Gudang <x-ui.hint text="Posisi pesanan di proses gudang, dihitung dari dokumen gudangnya. Status marketplace hanya ditampilkan sebagai keterangan." /></span></th>
                         <th class="h-8 px-4 py-0 text-right font-normal">Aksi</th>
@@ -385,10 +498,15 @@
                         $twin = $twinsOf($order);
                         $unmatchedItems = $order->unmatchedItems();
                     @endphp
-                    <tbody @class(['border-t border-ink-200', 'bg-rose-50/40' => $twin->isNotEmpty()])>
+                    <tbody @class(['border-t border-ink-200', 'bg-rose-50/40' => $twin->isNotEmpty()]) :class="isSelected({{ $order->id }}) && '!bg-blue-50/60'">
                         <tr class="bg-ink-50/70 text-xs">
                             <td colspan="4" class="px-4 py-2">
                                 <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+                                    <label class="-my-1 -ml-1 inline-flex cursor-pointer items-center p-1" title="Pilih pesanan ini">
+                                        <input type="checkbox" :checked="isSelected({{ $order->id }})" x-on:change="toggle({{ $order->id }})" data-bulk-row="{{ $order->id }}"
+                                               class="h-4 w-4 rounded border-ink-300 text-ink-950 focus:ring-ink-950">
+                                        <span class="sr-only">Pilih resi {{ $order->tracking_number }}</span>
+                                    </label>
                                     <span class="font-mono text-[13px] font-semibold text-ink-950" title="Nomor resi">{{ $order->tracking_number }}</span>
                                     <span class="flex min-w-0 items-center gap-1.5 text-ink-700">
                                         <x-ui.marketplace-mark :marketplace="$order->marketplace" />
@@ -571,5 +689,6 @@
         </div>
 
         <x-ui.pagination :paginator="$orders" unit="pesanan" />
+        </div>
     </div>
 </x-app-layout>
