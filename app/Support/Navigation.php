@@ -263,6 +263,9 @@ class Navigation
                         ['label' => 'Hak Akses', 'icon' => 'key', 'route' => 'admin.permissions.index',
                             'match' => 'admin.permissions.*', 'can' => 'permissions.view',
                             'keywords' => 'permission izin matriks'],
+                        ['label' => 'Riwayat Perubahan', 'icon' => 'history', 'route' => 'admin.activity-logs.index',
+                            'match' => 'admin.activity-logs.*', 'can' => 'activity-logs.view',
+                            'keywords' => 'riwayat perubahan audit log jejak siapa mengubah menghapus edit hapus login masuk gagal masuk aktivitas'],
                     ]],
                     ['label' => 'Aplikasi & Integrasi', 'icon' => 'phone', 'tabs' => [
                         ['label' => 'Aplikasi Android', 'icon' => 'phone', 'route' => 'admin.mobile-app.index',

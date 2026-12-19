@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LogsActivity;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
@@ -10,6 +11,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class AttendanceDevice extends Model
 {
+    use LogsActivity;
+
     /** Mesin dianggap offline bila tidak menghubungi server selama ini. */
     public const ONLINE_WINDOW_MINUTES = 5;
 
@@ -32,5 +35,11 @@ class AttendanceDevice extends Model
     {
         return $this->last_seen_at !== null
             && $this->last_seen_at->greaterThan(now()->subMinutes(self::ONLINE_WINDOW_MINUTES));
+    }
+
+    /** Mesin melapor terus-menerus; jejak kontaknya bukan perubahan data. */
+    public function activityIgnored(): array
+    {
+        return ['last_seen_at', 'last_ip'];
     }
 }

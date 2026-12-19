@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\GeneratesDocumentCode;
+use App\Models\Concerns\LogsActivity;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -17,7 +18,7 @@ use Illuminate\Support\Collection;
  */
 class SewingBatch extends Model
 {
-    use GeneratesDocumentCode;
+    use GeneratesDocumentCode, LogsActivity;
 
     protected $fillable = [
         'code', 'fabric_cutting_id', 'supplier_id', 'date', 'sent_at', 'note', 'closed_at', 'close_reason', 'user_id',

@@ -2,6 +2,12 @@
     <x-ui.page-header title="Detail Pengguna" subtitle="Informasi lengkap akun dan hak akses yang dimiliki."
                       :back="route('admin.users.index')">
         <x-slot name="actions">
+            @can('activity-logs.view')
+                <x-ui.button :href="route('admin.activity-logs.index', ['pengguna' => $user->id, 'range' => \App\Support\DateRange::ALL])"
+                             variant="secondary" icon="history" title="Semua perubahan yang dilakukan pengguna ini">
+                    Aktivitas
+                </x-ui.button>
+            @endcan
             @can('users.update')
                 <x-ui.button :href="route('admin.users.edit', $user)" icon="pencil">Ubah</x-ui.button>
             @endcan

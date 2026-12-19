@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LogsActivity;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -10,6 +11,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class ProductBundleItem extends Model
 {
+    use LogsActivity;
+
     protected $fillable = [
         'bundle_id',
         'component_id',
@@ -52,5 +55,10 @@ class ProductBundleItem extends Model
         $free = max(0, (int) $this->component->stock - $committed);
 
         return intdiv($free, $this->quantity);
+    }
+
+    public function activityLabel(): string
+    {
+        return 'Bundling #'.$this->bundle_id.' · komponen #'.$this->component_id;
     }
 }

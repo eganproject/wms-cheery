@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LogsActivity;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
 
@@ -10,6 +11,8 @@ use Illuminate\Support\Facades\Cache;
  */
 class AppSetting extends Model
 {
+    use LogsActivity;
+
     /** Batas kirim pesanan Normal (bukan PO), dalam hari sejak dibayar. */
     public const NORMAL_SHIP_DAYS = 'orders.normal_ship_days';
 
@@ -84,5 +87,10 @@ class AppSetting extends Model
         return is_array($fees)
             ? array_map(fn ($value) => max(0, min(100, (float) $value)), array_filter($fees, 'is_numeric'))
             : [];
+    }
+
+    public function activityLabel(): string
+    {
+        return ActivityLog::SETTING_LABELS[$this->key] ?? (string) $this->key;
     }
 }

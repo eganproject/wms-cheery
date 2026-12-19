@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\ActivityLog;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -31,6 +32,9 @@ class ResetData extends Command
         'app_settings',
         'stock_api_allowed_ips',
         'mobile_app_releases',
+        // Riwayat perubahan justru harus selamat dari reset: siapa yang
+        // mengosongkan data juga tercatat di sana.
+        'activity_logs',
     ];
 
     /**
@@ -113,6 +117,12 @@ class ResetData extends Command
         }
 
         $this->callSilently('cache:clear');
+
+        ActivityLog::record(
+            ActivityLog::EVENT_BULK,
+            description: "Reset data: {$tables->count()} tabel dikosongkan".($keepProducts ? ', master barang dipertahankan' : ''),
+            label: 'Reset data',
+        );
 
         $this->newLine();
         $this->info("Selesai. {$tables->count()} tabel dikosongkan, akun pengguna"

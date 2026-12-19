@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\StoreRoleRequest;
 use App\Http\Requests\Admin\UpdateRoleRequest;
 use App\Models\Permission;
+use App\Models\ActivityLog;
 use App\Models\Role;
 use App\Support\Listing;
 use Illuminate\Http\RedirectResponse;
@@ -54,7 +55,7 @@ class RoleController extends Controller implements HasMiddleware
         $data = $request->validated();
 
         $role = Role::create($data);
-        $role->permissions()->sync($data['permissions'] ?? []);
+        ActivityLog::recordPermissionSync($role, $role->permissions()->sync($data['permissions'] ?? []));
 
         return redirect()
             ->route('admin.roles.index')
@@ -75,7 +76,7 @@ class RoleController extends Controller implements HasMiddleware
         $data = $request->validated();
 
         $role->update($data);
-        $role->permissions()->sync($data['permissions'] ?? []);
+        ActivityLog::recordPermissionSync($role, $role->permissions()->sync($data['permissions'] ?? []));
 
         return redirect()
             ->route('admin.roles.index')

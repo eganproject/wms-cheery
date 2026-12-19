@@ -118,6 +118,9 @@ class RolePermissionSeeder extends Seeder
             'permissions.view' => 'Melihat hak akses',
             'permissions.update' => 'Mengatur hak akses role',
         ],
+        'Riwayat Perubahan' => [
+            'activity-logs.view' => 'Melihat riwayat perubahan data & riwayat masuk',
+        ],
         'API Stok' => [
             'stock-api-access.view' => 'Melihat daftar IP API stok',
             'stock-api-access.update' => 'Menambah dan mengubah IP API stok',
@@ -186,7 +189,7 @@ class RolePermissionSeeder extends Seeder
         // Admin mengelola seluruh operasional, tetapi tidak menghapus
         // pengguna maupun role.
         $admin->permissions()->sync(
-            Permission::whereNotIn('slug', ['users.delete', 'roles.delete', 'permissions.update'])->pluck('id'),
+            Permission::whereNotIn('slug', ['users.delete', 'roles.delete', 'permissions.update', 'activity-logs.view'])->pluck('id'),
         );
 
         $staff = Role::updateOrCreate(

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Mobile;
 
 use App\Http\Controllers\Controller;
+use App\Models\ActivityLog;
 use App\Models\MobileToken;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -37,6 +38,12 @@ class AuthController extends Controller
 
         if (! $user || ! Hash::check($data['password'], $user->password)) {
             RateLimiter::hit($key);
+            ActivityLog::record(
+                ActivityLog::EVENT_LOGIN_FAILED,
+                $user,
+                description: 'Sandi salah untuk '.$data['email'],
+                label: $user?->name ?? $data['email'],
+            );
 
             throw ValidationException::withMessages([
                 'email' => 'Email atau sandi salah.',
@@ -53,6 +60,7 @@ class AuthController extends Controller
 
         [, $plain] = MobileToken::issue($user, $data['device_name'] ?? 'Android');
         $user->forceFill(['last_login_at' => now()])->save();
+        ActivityLog::record(ActivityLog::EVENT_LOGIN, $user, user: $user, label: $user->name);
 
         return response()->json([
             'token' => $plain,

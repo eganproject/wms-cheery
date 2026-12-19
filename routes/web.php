@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\ActivityLogController;
 use App\Http\Controllers\Admin\ApprovalController;
 use App\Http\Controllers\Admin\JobPositionController;
 use App\Http\Controllers\Admin\CourierReportController;
@@ -300,6 +301,7 @@ Route::middleware('auth')
         // Manajemen akses
         Route::get('permissions', [PermissionController::class, 'index'])->name('permissions.index');
         Route::put('permissions', [PermissionController::class, 'update'])->name('permissions.update');
+        Route::get('activity-logs', [ActivityLogController::class, 'index'])->name('activity-logs.index');
 
         Route::get('mobile-app', [MobileAppReleaseController::class, 'index'])->name('mobile-app.index');
         Route::post('mobile-app', [MobileAppReleaseController::class, 'store'])->name('mobile-app.store');

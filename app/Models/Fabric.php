@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LogsActivity;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -15,6 +16,8 @@ use Illuminate\Support\Facades\Storage;
  */
 class Fabric extends Model
 {
+    use LogsActivity;
+
     /** Satuan yang bisa dipilih; selain ini boleh diketik sendiri. */
     public const UNITS = [
         'meter' => 'Meter (m)',

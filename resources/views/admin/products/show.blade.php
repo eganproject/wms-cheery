@@ -20,6 +20,12 @@
                     </x-ui.button>
                 @endcan
             @endif
+            @can('activity-logs.view')
+                <x-ui.button :href="route('admin.activity-logs.index', ['jenis' => 'Product', 'id' => $product->id])"
+                             variant="secondary" icon="history" title="Siapa mengubah data barang ini dan kapan">
+                    Riwayat
+                </x-ui.button>
+            @endcan
             <x-ui.button :href="route('admin.products.labels', ['ids' => [$product->id]])" variant="secondary" icon="qr-code">
                 Cetak QR
             </x-ui.button>

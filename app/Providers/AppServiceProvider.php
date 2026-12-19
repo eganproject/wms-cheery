@@ -2,13 +2,18 @@
 
 namespace App\Providers;
 
+use App\Models\ActivityLog;
 use App\Models\MobileToken;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\StockApiSyncService;
+use Illuminate\Auth\Events\Failed;
+use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\Events\Logout;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
@@ -41,6 +46,39 @@ class AppServiceProvider extends ServiceProvider
 
         Product::saved(fn (Product $product) => StockApiSyncService::sync($product));
         Product::deleting(fn (Product $product) => StockApiSyncService::markDeleted($product));
+
+        $this->registerLoginHistory();
+    }
+
+    /**
+     * Riwayat masuk/keluar web, termasuk percobaan sandi salah, supaya akun
+     * yang dipakai orang lain atau ditebak sandinya bisa ketahuan.
+     */
+    protected function registerLoginHistory(): void
+    {
+        Event::listen(Login::class, function (Login $event): void {
+            if ($event->user instanceof User) {
+                ActivityLog::record(ActivityLog::EVENT_LOGIN, $event->user, user: $event->user, label: $event->user->name);
+            }
+        });
+
+        Event::listen(Logout::class, function (Logout $event): void {
+            if ($event->user instanceof User) {
+                ActivityLog::record(ActivityLog::EVENT_LOGOUT, $event->user, user: $event->user, label: $event->user->name);
+            }
+        });
+
+        Event::listen(Failed::class, function (Failed $event): void {
+            $email = (string) ($event->credentials['email'] ?? '');
+            $user = $event->user instanceof User ? $event->user : null;
+
+            ActivityLog::record(
+                ActivityLog::EVENT_LOGIN_FAILED,
+                $user,
+                description: 'Sandi salah untuk '.($email !== '' ? $email : 'email kosong'),
+                label: $user?->name ?? $email,
+            );
+        });
     }
 
     /**

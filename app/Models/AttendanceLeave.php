@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LogsActivity;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -13,6 +14,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class AttendanceLeave extends Model
 {
+    use LogsActivity;
+
     public const TYPES = [
         'izin' => 'Izin',
         'sakit' => 'Sakit',
@@ -94,5 +97,10 @@ class AttendanceLeave extends Model
         return $start->isSameMonth($end)
             ? $start->format('j').'–'.$end->translatedFormat('j M Y')
             : $start->translatedFormat('j M').' – '.$end->translatedFormat('j M Y');
+    }
+
+    public function activityLabel(): string
+    {
+        return trim(($this->type ?? 'Izin').' karyawan #'.$this->employee_id.' '.($this->start_date?->format('d/m/Y') ?? ''));
     }
 }

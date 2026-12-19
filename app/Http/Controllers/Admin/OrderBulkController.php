@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\ActivityLog;
 use App\Models\ShipmentOrder;
 use App\Models\ShipmentOrderItem;
 use App\Services\OrderPlanner;
@@ -132,6 +133,8 @@ class OrderBulkController extends Controller implements HasMiddleware
             'updated_at' => now(),
         ]);
 
+        $this->logBulk($changed, "Batas kirim {$changed} resi diubah ke {$shipBy->translatedFormat('d M Y H:i')}");
+
         return $this->report($changed, $total, "Batas kirim {$changed} resi diubah ke {$shipBy->translatedFormat('d M Y H:i')}.", 'sudah dikirim atau batal');
     }
 
@@ -146,7 +149,17 @@ class OrderBulkController extends Controller implements HasMiddleware
             'updated_at' => now(),
         ]);
 
+        $this->logBulk($changed, "Batas kirim {$changed} resi kembali mengikuti hitungan sistem");
+
         return $this->report($changed, $total, "Batas kirim {$changed} resi kembali mengikuti hitungan sistem.", 'sudah dikirim atau batal');
+    }
+
+    /** Ubah massal lewat query tidak melewati model, jadi dicatat di sini. */
+    protected function logBulk(int $changed, string $description): void
+    {
+        if ($changed > 0) {
+            ActivityLog::record(ActivityLog::EVENT_BULK, new ShipmentOrder, $description, label: "{$changed} resi");
+        }
     }
 
     /**

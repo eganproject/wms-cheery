@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\FiltersByDate;
+use App\Models\Concerns\LogsActivity;
 use App\Support\NormalizesScanCode;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -16,7 +17,7 @@ use Illuminate\Support\Facades\DB;
  */
 class ShipmentOrder extends Model
 {
-    use FiltersByDate, NormalizesScanCode;
+    use FiltersByDate, LogsActivity, NormalizesScanCode;
 
     protected $fillable = [
         'shipment_import_id',
@@ -767,5 +768,19 @@ class ShipmentOrder extends Model
                     ->orWhereHas('items', fn (Builder $items) => $items->where('sku', 'like', "%{$term}%"));
             });
         });
+    }
+
+    /**
+     * Resi dibuat dan diperbarui massal oleh import; yang dicatat ke riwayat
+     * perubahan hanya keputusan orang: batal, batas kirim manual, prioritas.
+     */
+    public function shouldLogActivity(string $event): bool
+    {
+        return $event !== ActivityLog::EVENT_CREATED;
+    }
+
+    public function activityWatched(): array
+    {
+        return ['cancelled_at', 'cancellation_reason', 'ship_by', 'ship_by_source', 'is_priority', 'is_preorder'];
     }
 }

@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\GeneratesDocumentCode;
 use App\Models\Concerns\FiltersByDate;
 use App\Models\Concerns\HasApprovalWorkflow;
+use App\Models\Concerns\LogsActivity;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
@@ -13,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Outbound extends Model
 {
-    use FiltersByDate, GeneratesDocumentCode, HasApprovalWorkflow;
+    use FiltersByDate, GeneratesDocumentCode, HasApprovalWorkflow, LogsActivity;
 
     public const STATUS_DRAFT = 'draft';
 
@@ -566,5 +567,15 @@ class Outbound extends Model
     protected function postedLabel(): string
     {
         return 'Terkirim';
+    }
+
+    /**
+     * Dokumen marketplace dibuat dan diposting otomatis di setiap scan QC
+     * Kemas dan Serah Terima (ribuan per hari), jadi hanya penghapusannya
+     * yang dicatat ke riwayat perubahan. Penjualan manual dicatat lengkap.
+     */
+    public function shouldLogActivity(string $event): bool
+    {
+        return $event === ActivityLog::EVENT_DELETED || $this->type !== self::TYPE_MARKETPLACE;
     }
 }
