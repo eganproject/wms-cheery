@@ -199,7 +199,8 @@ class PoDeadlineTest extends TestCase
         $plan = $this->actingAs($this->admin)
             ->get(route('admin.orders.deadlines.production', ['tanggal' => '2026-06-12,2026-06-13']))
             ->assertOk()
-            ->assertSee('Tertutup WIP')
+            ->assertSee('Tertutup hasil potong')
+            ->assertSee('Tertutup di penjahit')
             ->viewData('plan');
 
         $row = $plan->rows->firstWhere('sku', 'Helena 3');
@@ -209,6 +210,9 @@ class PoDeadlineTest extends TestCase
         $this->assertSame(1, $row['wip_warehouse']);
         $this->assertSame(1, $row['wip_tailor']);
         $this->assertSame(1, $row['from_wip']);
+        // Hasil potong di gudang dipakai dulu (oleh JX01), jadi 12 Juni ditutup dari penjahit.
+        $this->assertSame(0, $row['from_warehouse']);
+        $this->assertSame(1, $row['from_tailor']);
         $this->assertSame(2, $row['short_stock']);
         $this->assertSame(1, $row['short']);
         $this->assertSame(['2026-06-12' => 0, '2026-06-13' => 1], $row['short_days']);
