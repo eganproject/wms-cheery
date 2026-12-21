@@ -115,11 +115,14 @@ class ProductionPlan
                 $available = $stock === null ? 0 : max(0, $stock - $line['scanned']);
                 $left = $available;
                 $inProcess = $line['product_id'] !== null ? ($wip[$line['product_id']] ?? ['warehouse' => 0, 'tailor' => 0]) : ['warehouse' => 0, 'tailor' => 0];
-                $wipLeft = $inProcess['warehouse'] + $inProcess['tailor'];
+                $warehouseLeft = $inProcess['warehouse'];
+                $tailorLeft = $inProcess['tailor'];
                 $earlier = 0;
                 $earlierShort = 0;
                 $shortStock = 0;
                 $fromWip = 0;
+                $fromWarehouse = 0;
+                $fromTailor = 0;
                 $short = 0;
                 $shortDays = [];
 
@@ -127,13 +130,19 @@ class ProductionPlan
                     $need = $line['days'][$day] ?? $line['earlier_days'][$day] ?? 0;
                     $take = min($left, $need);
                     $left -= $take;
-                    $takeWip = min($wipLeft, $need - $take);
-                    $wipLeft -= $takeWip;
+                    // Hasil potong di gudang dipakai dulu (lebih dekat), baru pcs di penjahit.
+                    $takeWarehouse = min($warehouseLeft, $need - $take);
+                    $warehouseLeft -= $takeWarehouse;
+                    $takeTailor = min($tailorLeft, $need - $take - $takeWarehouse);
+                    $tailorLeft -= $takeTailor;
+                    $takeWip = $takeWarehouse + $takeTailor;
                     $missing = $need - $take - $takeWip;
 
                     if (isset($line['days'][$day])) {
                         $shortStock += $need - $take;
                         $fromWip += $takeWip;
+                        $fromWarehouse += $takeWarehouse;
+                        $fromTailor += $takeTailor;
                         $short += $missing;
                         $shortDays[$day] = $missing;
                     } else {
@@ -164,6 +173,8 @@ class ProductionPlan
                     'wip_tailor' => $inProcess['tailor'],
                     'wip' => $inProcess['warehouse'] + $inProcess['tailor'],
                     'from_wip' => $fromWip,
+                    'from_warehouse' => $fromWarehouse,
+                    'from_tailor' => $fromTailor,
                     'short_stock' => $shortStock,
                     'short' => $short,
                 ];
@@ -178,6 +189,8 @@ class ProductionPlan
             'needed' => (int) $rows->sum('needed'),
             'covered' => (int) $rows->sum('covered'),
             'from_wip' => (int) $rows->sum('from_wip'),
+            'from_warehouse' => (int) $rows->sum('from_warehouse'),
+            'from_tailor' => (int) $rows->sum('from_tailor'),
             'short_stock' => (int) $rows->sum('short_stock'),
             'short' => (int) $rows->sum('short'),
             'short_products' => $rows->where('short', '>', 0)->count(),
@@ -262,6 +275,6 @@ class ProductionPlan
     /** @return array<string, int> */
     protected static function emptyTotals(): array
     {
-        return ['orders' => 0, 'products' => 0, 'needed' => 0, 'covered' => 0, 'from_wip' => 0, 'short_stock' => 0, 'short' => 0, 'short_products' => 0, 'earlier_short' => 0, 'unmatched' => 0];
+        return ['orders' => 0, 'products' => 0, 'needed' => 0, 'covered' => 0, 'from_wip' => 0, 'from_warehouse' => 0, 'from_tailor' => 0, 'short_stock' => 0, 'short' => 0, 'short_products' => 0, 'earlier_short' => 0, 'unmatched' => 0];
     }
 }
