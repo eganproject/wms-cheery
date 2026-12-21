@@ -24,7 +24,7 @@
                     <x-icon name="search" class="h-4 w-4" />
                 </span>
                 <x-text-input type="search" name="search" :value="request('search')"
-                              placeholder="Cari nomor dokumen, pemasok, atau referensi..." class="pl-8" />
+                              placeholder="Cari nomor dokumen, pemasok, referensi, atau kode jahit..." class="pl-8" />
             </div>
 
             <x-ui.select name="status" class="sm:w-40">
@@ -67,6 +67,7 @@
                         <tr>
                             <th><x-ui.sort key="date" first="desc">Dokumen</x-ui.sort></th>
                             <th><x-ui.sort key="supplier">Pemasok</x-ui.sort></th>
+                            <th><span class="inline-flex items-center gap-1">Kode Jahit <x-ui.hint text="Batch jahit (JHT-) yang diterima lewat dokumen ini. Kosong bila bukan dari penjahit." /></span></th>
                             <th class="text-right"><span class="inline-flex items-center gap-1"><x-ui.sort key="items" first="desc">Baris</x-ui.sort> <x-ui.hint text="Jumlah jenis barang (baris) dalam dokumen." /></span></th>
                             <th class="text-right"><span class="inline-flex items-center gap-1"><x-ui.sort key="quantity" first="desc">Total Unit</x-ui.sort> <x-ui.hint text="Jumlah seluruh unit yang diterima, termasuk yang rusak." /></span></th>
                             <th><span class="inline-flex items-center gap-1"><x-ui.sort key="status">Status</x-ui.sort> <x-ui.hint text="Draft masih bisa diubah. Menunggu = perlu persetujuan. Disetujui = stok sudah bertambah." /></span></th>
@@ -84,6 +85,13 @@
                                     <p class="text-sm text-ink-800">{{ $inbound->supplier?->name ?: '—' }}</p>
                                     @if ($inbound->reference)
                                         <p class="font-mono text-[11px] text-ink-400">{{ $inbound->reference }}</p>
+                                    @endif
+                                </td>
+                                <td>
+                                    @if ($inbound->sewingBatch)
+                                        <a href="{{ $inbound->sewingBatch->url() }}" class="font-mono text-sm text-brand-700 hover:underline">{{ $inbound->sewingBatch->code }}</a>
+                                    @else
+                                        <span class="text-sm text-ink-300">—</span>
                                     @endif
                                 </td>
                                 <td class="text-right text-sm text-ink-600">{{ $inbound->items_count }}</td>
@@ -131,7 +139,7 @@
                             <div class="min-w-0">
                                 <p class="font-mono text-sm font-semibold text-ink-950">{{ $inbound->code }}</p>
                                 <p class="truncate text-xs text-ink-400">
-                                    {{ $inbound->date->translatedFormat('d M Y') }} &middot; {{ $inbound->supplier?->name ?: 'tanpa pemasok' }}
+                                    {{ $inbound->date->translatedFormat('d M Y') }} &middot; {{ $inbound->supplier?->name ?: 'tanpa pemasok' }}@if ($inbound->sewingBatch) &middot; <span class="font-mono">{{ $inbound->sewingBatch->code }}</span>@endif
                                 </p>
                             </div>
                             <x-ui.badge :variant="$inbound->statusVariant()">{{ $inbound->statusLabel() }}</x-ui.badge>

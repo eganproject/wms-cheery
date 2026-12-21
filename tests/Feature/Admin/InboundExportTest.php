@@ -89,14 +89,14 @@ class InboundExportTest extends TestCase
         $documents = array_slice($this->rowsOf($book, 'Dokumen'), 5);
         $this->assertCount(2, $documents);
         $this->assertSame('PT Astra Parts', $documents[0][3]);
-        $this->assertSame('Diposting', $documents[0][5]);
-        $this->assertEquals(14, $documents[0][7]);
-        $this->assertEquals(13, $documents[0][9]);
+        $this->assertSame('Diposting', $documents[0][6]);
+        $this->assertEquals(14, $documents[0][8]);
+        $this->assertEquals(13, $documents[0][10]);
 
         $details = array_slice($this->rowsOf($book, 'Detail Barang'), 5);
         $this->assertCount(3, $details);
         // SKU berawalan nol tetap teks, tidak berubah jadi angka 123.
-        $this->assertSame('00123', $details[0][6]);
+        $this->assertSame('00123', $details[0][7]);
 
         $products = $this->rowsOf($book, 'Rekap Barang');
         $this->assertSame('No', $products[4][0]);

@@ -91,7 +91,10 @@ class Inbound extends Model
             $query->where(function (Builder $query) use ($term) {
                 $query->where('code', 'like', "%{$term}%")
                     ->orWhere('reference', 'like', "%{$term}%")
-                    ->orWhereHas('supplier', fn (Builder $supplier) => $supplier->where('name', 'like', "%{$term}%"));
+                    ->orWhereHas('supplier', fn (Builder $supplier) => $supplier->where('name', 'like', "%{$term}%"))
+                    // Kode jahit (JHT-) atau kode cutting (CT-) dari batch penjahit.
+                    ->orWhereHas('sewingBatch', fn (Builder $batch) => $batch->where('code', 'like', "%{$term}%")
+                        ->orWhereHas('cutting', fn (Builder $cutting) => $cutting->where('code', 'like', "%{$term}%")));
             });
         });
     }
