@@ -443,8 +443,7 @@ class ShipmentOrder extends Model
         return $query
             ->notYetShipped()
             ->whereNotNull('cancelled_at')
-            ->whereDoesntHave('outbounds', fn (Builder $outbound) => $outbound
-                ->where('status', Outbound::STATUS_POSTED));
+            ->whereDoesntHave('outbounds', fn (Builder $outbound) => static::postedOfUnshipped($outbound));
     }
 
     /**
@@ -456,8 +455,7 @@ class ShipmentOrder extends Model
         return $query
             ->notYetShipped()
             ->whereNull('cancelled_at')
-            ->whereDoesntHave('outbounds', fn (Builder $outbound) => $outbound
-                ->where('status', Outbound::STATUS_POSTED))
+            ->whereDoesntHave('outbounds', fn (Builder $outbound) => static::postedOfUnshipped($outbound))
             ->whereHas('outbounds', fn (Builder $outbound) => $outbound
                 ->whereNotNull('resi_verified_at')
                 ->whereHas('items')
@@ -473,8 +471,7 @@ class ShipmentOrder extends Model
         return $query
             ->notYetShipped()
             ->whereNull('cancelled_at')
-            ->whereDoesntHave('outbounds', fn (Builder $outbound) => $outbound
-                ->where('status', Outbound::STATUS_POSTED))
+            ->whereDoesntHave('outbounds', fn (Builder $outbound) => static::postedOfUnshipped($outbound))
             ->where(fn (Builder $query) => $query
                 ->whereDoesntHave('outbounds')
                 ->orWhereHas('outbounds', fn (Builder $outbound) => $outbound
@@ -636,8 +633,29 @@ class ShipmentOrder extends Model
         return $query
             ->notYetShipped()
             ->whereNull('shipment_orders.cancelled_at')
-            ->whereDoesntHave('outbounds', fn (Builder $outbound) => $outbound
-                ->where('status', Outbound::STATUS_POSTED));
+            ->whereDoesntHave('outbounds', fn (Builder $outbound) => static::postedOfUnshipped($outbound));
+    }
+
+    /**
+     * Dokumen kirim yang sudah diproses, hanya dari resi yang belum ditandai
+     * berangkat. Dipakai di dalam "belum ada dokumen yang diproses" pada resi
+     * yang memang sudah disaring belum berangkat, jadi hasilnya sama persis.
+     *
+     * Saringan tambahan itu penting untuk kecepatan: tanpa itu MariaDB/MySQL
+     * bisa memilih membentuk tabel sementara berisi SEMUA dokumen kirim yang
+     * pernah diproses (ratusan ribu baris) di setiap query, sehingga halaman
+     * yang membaca banyak resi terbuka (Kebutuhan Kain, Rencana Produksi,
+     * Packing List) bisa memakan puluhan detik. Dengan saringan ini yang
+     * dibentuk hanya dokumen milik resi yang masih terbuka.
+     */
+    public static function postedOfUnshipped(Builder $outbound): Builder
+    {
+        return $outbound
+            ->where('outbounds.status', Outbound::STATUS_POSTED)
+            ->whereIn('outbounds.shipment_order_id', fn ($open) => $open
+                ->select('unshipped.id')
+                ->from('shipment_orders as unshipped')
+                ->whereNull('unshipped.shipped_at'));
     }
 
     /**
