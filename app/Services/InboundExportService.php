@@ -48,6 +48,7 @@ class InboundExportService
         ['No. Dokumen', 'text'],
         ['Pemasok', 'text'],
         ['Referensi', 'text'],
+        ['Kode Jahit', 'text'],
         ['Status', 'text'],
         ['Jumlah Baris', 'number'],
         ['Qty Diterima', 'number'],
@@ -66,6 +67,7 @@ class InboundExportService
         ['No. Dokumen', 'text'],
         ['Pemasok', 'text'],
         ['Referensi', 'text'],
+        ['Kode Jahit', 'text'],
         ['Status', 'text'],
         ['SKU', 'text'],
         ['Nama Barang', 'text'],
@@ -135,7 +137,7 @@ class InboundExportService
         $detailRow = self::HEADER_ROW + 1;
 
         $query
-            ->with(['supplier', 'user', 'approver', 'items.product'])
+            ->with(['supplier', 'user', 'approver', 'items.product', 'sewingBatch:id,code'])
             ->orderBy('date')
             ->orderBy('id')
             ->chunk(200, function ($inbounds) use ($documents, $details, &$stats, &$docRow, &$detailRow) {
@@ -493,6 +495,7 @@ class InboundExportService
             $inbound->code,
             $inbound->supplier?->name ?? '-',
             $inbound->reference ?: '-',
+            $inbound->sewingBatch?->code ?? '-',
             $inbound->statusLabel(),
             $inbound->items->count(),
             $received,
@@ -513,6 +516,7 @@ class InboundExportService
             $inbound->code,
             $inbound->supplier?->name ?? '-',
             $inbound->reference ?: '-',
+            $inbound->sewingBatch?->code ?? '-',
             $inbound->statusLabel(),
             (string) ($item->product?->sku ?? '-'),
             (string) ($item->product?->name ?? '-'),
