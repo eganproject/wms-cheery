@@ -347,6 +347,7 @@
                                            class="inline-flex h-9 w-9 items-center justify-center rounded-lg text-ink-400 transition hover:bg-ink-100 hover:text-ink-950">
                                             <x-icon name="document" class="h-4 w-4" />
                                         </a>
+                                        @include('admin.products.partials.stock-edit-button', ['product' => $product, 'held' => $packed])
                                         @can('products.update')
                                             <a href="{{ route('admin.products.edit', $product) }}" title="Ubah"
                                                class="inline-flex h-9 w-9 items-center justify-center rounded-lg text-ink-400 transition hover:bg-ink-100 hover:text-ink-950">
@@ -428,6 +429,7 @@
 
                                     <div class="flex items-center gap-1">
                                         <x-ui.button :href="route('admin.products.show', $product)" variant="ghost" size="sm" icon="document">Kartu</x-ui.button>
+                                        @include('admin.products.partials.stock-edit-button', ['product' => $product, 'held' => (int) ($product->packed_units ?? 0), 'style' => 'button'])
                                         @can('products.update')
                                             <x-ui.button :href="route('admin.products.edit', $product)" variant="secondary" size="sm" icon="pencil">Ubah</x-ui.button>
                                         @endcan
@@ -441,5 +443,7 @@
                 <x-ui.pagination :paginator="$products" />
             </div>
         </form>
+
+        @include('admin.products.partials.stock-edit-dialog')
     @endif
 </x-app-layout>
