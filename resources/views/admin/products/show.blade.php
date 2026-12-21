@@ -29,6 +29,7 @@
             <x-ui.button :href="route('admin.products.labels', ['ids' => [$product->id]])" variant="secondary" icon="qr-code">
                 Cetak QR
             </x-ui.button>
+            @include('admin.products.partials.stock-edit-button', ['product' => $product, 'held' => $packedUnits, 'style' => 'button'])
             @can('products.update')
                 <x-ui.button :href="route('admin.products.edit', $product)" icon="pencil">
                     {{ $isBundle ? 'Ubah Paket' : 'Ubah Barang' }}
@@ -308,4 +309,6 @@
             </x-ui.card>
         @endif
     </div>
+
+    @include('admin.products.partials.stock-edit-dialog')
 </x-app-layout>
