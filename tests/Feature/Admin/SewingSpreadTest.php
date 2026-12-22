@@ -158,4 +158,30 @@ class SewingSpreadTest extends TestCase
             ->assertSee('+2 lainnya')
             ->assertSee('Penjahit Ke1');
     }
+
+    public function test_product_detail_page_lists_all_places_and_batches(): void
+    {
+        $batches = [];
+        foreach (range(1, 4) as $i) {
+            $tailor = Supplier::create(['code' => 'SUP-D'.$i, 'name' => 'Penjahit Detail'.$i, 'is_active' => true, 'is_tailor' => true]);
+            $batches[] = $this->batch($tailor, ['GMS-S' => 10, 'KMJ-L' => 2]);
+        }
+        $inbound = $this->receive($batches[0], ['GMS-S' => 7, 'KMJ-L' => 2]);
+        $product = Product::where('sku', 'GMS-S')->first();
+
+        $response = $this->actingAs($this->admin)
+            ->get(route('admin.fabric-cuttings.spread-show', $product))
+            ->assertOk()
+            ->assertSee('Sebaran GMS-S')
+            ->assertSee('Penjahit Detail4')
+            ->assertSee($batches[3]->code)
+            ->assertSee($inbound->code);
+
+        $this->assertSame(40, $response->viewData('row')['cut']);
+        $this->assertSame(7, $response->viewData('row')['received']);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.fabric-cuttings.index', ['lihat' => 'sebaran']))
+            ->assertSee(route('admin.fabric-cuttings.spread-show', $product), false);
+    }
 }
