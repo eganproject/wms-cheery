@@ -175,7 +175,13 @@ class SewingSpreadTest extends TestCase
             ->assertSee('Sebaran GMS-S')
             ->assertSee('Penjahit Detail4')
             ->assertSee($batches[3]->code)
-            ->assertSee($inbound->code);
+            ->assertSee($inbound->code)
+            ->assertSee('Kurang 3');
+
+        $this->receive($batches[1], ['GMS-S' => 12]);
+        $this->actingAs($this->admin)
+            ->get(route('admin.fabric-cuttings.spread-show', $product))
+            ->assertSee('Lebih 2');
 
         $this->assertSame(40, $response->viewData('row')['cut']);
         $this->assertSame(7, $response->viewData('row')['received']);
