@@ -6,6 +6,9 @@
             @can('fabrics.receive')
                 <x-ui.button :href="route('admin.fabric-receipts.create', ['fabric' => $fabric->id])" icon="inbound">Catat Kain Masuk</x-ui.button>
             @endcan
+            @can('fabrics.loss')
+                <x-ui.button :href="route('admin.fabric-losses.create')" variant="secondary" icon="damaged">Catat Reject / Hilang</x-ui.button>
+            @endcan
             @can('fabrics.manage')
                 <x-ui.button :href="route('admin.fabrics.edit', $fabric)" variant="secondary" icon="pencil">Ubah</x-ui.button>
                 @if ($rolls->isEmpty() && $emptyRolls === 0)
@@ -67,7 +70,7 @@
                                 <tr class="{{ $movement->isCancelled() ? 'opacity-60' : '' }}">
                                     <td class="whitespace-nowrap text-sm text-ink-600">{{ $movement->moved_at->format('d/m/Y H:i') }}</td>
                                     <td>
-                                        <x-ui.badge :variant="match ($movement->type) { 'in' => 'success', 'out' => 'warning', 'cancel' => 'info', default => 'purple' }">
+                                        <x-ui.badge :variant="match ($movement->type) { 'in' => 'success', 'out' => 'warning', 'cancel', 'restore' => 'info', 'reject', 'lost' => 'danger', default => 'purple' }">
                                             {{ $movement->typeLabel() }}{{ $movement->isCancelled() ? ' (dibatalkan)' : '' }}
                                         </x-ui.badge>
                                     </td>

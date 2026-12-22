@@ -63,7 +63,7 @@
         </x-ui.card>
 
         <x-ui.card title="Pemakaian Kain per Pemotong" padding="p-0"
-                   subtitle="Standar BOM = pcs hasil potong × BOM kain. Selisih plus berarti kain terpakai lebih banyak dari standar; wajar selama cutting belum selesai diserahkan.">
+                   subtitle="Standar BOM = pcs hasil potong × BOM kain. Selisih = terpakai − reject/hilang − standar; plus berarti kain terpakai lebih banyak dari standar, wajar selama cutting belum selesai diserahkan.">
             @if ($report->fabrics->isEmpty())
                 <p class="px-5 py-6 text-sm text-ink-400">Belum ada kain keluar untuk cutting pada periode ini.</p>
             @else
@@ -74,6 +74,7 @@
                                 <th>Pemotong</th>
                                 <th>Kain</th>
                                 <th class="text-right">Terpakai</th>
+                                <th class="text-right" title="Kain reject/hilang yang dicatat di cutting; tidak dihitung sebagai pemborosan pemotong">Reject/Hilang</th>
                                 <th class="text-right">Standar BOM</th>
                                 <th class="text-right">Selisih</th>
                             </tr>
@@ -87,6 +88,7 @@
                                         <span class="block text-ink-950">{{ $row['fabric']->displayName() }}</span>
                                     </td>
                                     <td class="text-right text-sm tabular-nums">{{ $qty($row['used']) }} {{ $row['fabric']->unit }}</td>
+                                    <td class="text-right text-sm tabular-nums {{ $row['lost'] > 0 ? 'text-amber-700' : 'text-ink-400' }}">{{ $row['lost'] > 0 ? $qty($row['lost']).' '.$row['fabric']->unit : '—' }}</td>
                                     <td class="text-right text-sm tabular-nums">{{ $row['standard'] === null ? '—' : $qty($row['standard']).' '.$row['fabric']->unit }}</td>
                                     <td @class(['text-right text-sm font-semibold tabular-nums',
                                                 'text-rose-600' => ($row['difference'] ?? 0) > 0,

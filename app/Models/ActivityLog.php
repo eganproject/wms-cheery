@@ -75,6 +75,7 @@ class ActivityLog extends Model
         DamagedDisposal::class => ['label' => 'Barang Rusak', 'route' => 'admin.disposals.show'],
         FabricReceipt::class => ['label' => 'Kain Masuk', 'route' => 'admin.fabric-receipts.show'],
         FabricOpname::class => ['label' => 'Opname Kain', 'route' => 'admin.fabric-opnames.show'],
+        FabricLoss::class => ['label' => 'Kain Reject/Hilang', 'route' => 'admin.fabric-losses.show'],
         FabricCutting::class => ['label' => 'Cutting'],
         SewingBatch::class => ['label' => 'Batch Jahit'],
         ShipmentImport::class => ['label' => 'Import Resi', 'route' => 'admin.imports.show'],

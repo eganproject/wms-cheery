@@ -53,6 +53,7 @@ use App\Http\Controllers\Admin\EmployeeController;
 use App\Http\Controllers\Admin\FabricController;
 use App\Http\Controllers\Admin\FabricCuttingController;
 use App\Http\Controllers\Admin\FabricIssueController;
+use App\Http\Controllers\Admin\FabricLossController;
 use App\Http\Controllers\Admin\FabricLabelController;
 use App\Http\Controllers\Admin\FabricNeedController;
 use App\Http\Controllers\Admin\FabricOpnameController;
@@ -249,6 +250,10 @@ Route::middleware('auth')
         Route::get('fabric-issues', [FabricIssueController::class, 'index'])->name('fabric-issues.index');
         Route::post('fabric-issues/{movement}/cancel', [FabricIssueController::class, 'cancel'])->name('fabric-issues.cancel');
         Route::delete('fabric-issues/{movement}', [FabricIssueController::class, 'destroy'])->name('fabric-issues.destroy');
+        Route::get('fabric-losses/export', [FabricLossController::class, 'export'])->name('fabric-losses.export');
+        Route::post('fabric-losses/{fabricLoss}/cancel', [FabricLossController::class, 'cancel'])->name('fabric-losses.cancel');
+        Route::put('fabric-losses/{fabricLoss}/claim', [FabricLossController::class, 'claim'])->name('fabric-losses.claim');
+        Route::resource('fabric-losses', FabricLossController::class)->only(['index', 'create', 'store', 'show']);
         Route::get('fabric-needs/export', [FabricNeedController::class, 'export'])->name('fabric-needs.export');
         Route::get('fabric-needs', [FabricNeedController::class, 'index'])->name('fabric-needs.index');
 

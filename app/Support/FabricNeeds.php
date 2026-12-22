@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\Fabric;
 use App\Models\FabricCutting;
+use App\Models\FabricLoss;
 use App\Models\FabricUsage;
 use App\Models\SewingBatch;
 use Illuminate\Support\Collection;
@@ -193,10 +194,19 @@ class FabricNeeds
         $handedProducts = $cuttings->flatMap(fn (FabricCutting $cutting) => $cutting->batches->flatMap->items->pluck('product_id'))->unique();
         $bom = FabricUsage::query()->whereIn('product_id', $handedProducts)->get()->groupBy('product_id');
 
+        // Kain reject/hilang di cutting tidak akan jadi barang.
+        $lost = FabricLoss::query()->active()
+            ->whereIn('fabric_cutting_id', $cuttings->pluck('id'))
+            ->selectRaw('fabric_cutting_id, fabric_id, SUM(quantity) AS total')
+            ->groupBy('fabric_cutting_id', 'fabric_id')
+            ->get()
+            ->groupBy('fabric_cutting_id');
+
         $total = collect();
 
         foreach ($cuttings as $cutting) {
-            $used = $cutting->fabricUsed();
+            $lostHere = $lost->get($cutting->id, collect())->pluck('total', 'fabric_id');
+            $used = $cutting->fabricUsed()->map(fn (float $quantity, int $fabricId) => $quantity - (float) ($lostHere[$fabricId] ?? 0));
             $converted = collect();
 
             foreach ($cutting->batches->flatMap->items as $item) {
