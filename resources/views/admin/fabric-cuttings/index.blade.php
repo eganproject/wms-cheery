@@ -34,7 +34,7 @@
         <x-ui.select name="status" class="lg:w-44">
             <option value="terbuka" @selected($status === 'terbuka')>{{ ['cutting' => 'Sedang cutting', 'gudang' => 'Masih di gudang', 'jahit' => 'Masih di penjahit'][$view] }}</option>
             @if ($view !== 'gudang')
-                <option value="selesai" @selected($status === 'selesai')>Selesai</option>
+                <option value="selesai" @selected($status === 'selesai')>{{ $view === 'jahit' ? 'Selesai / ditutup' : 'Selesai' }}</option>
             @endif
             <option value="semua" @selected($status === 'semua')>Semua</option>
         </x-ui.select>

@@ -12,7 +12,9 @@ use App\Models\Supplier;
 use App\Services\FabricStockService;
 use App\Services\TableExport;
 use App\Support\CuttingReport;
+use App\Support\DateRange;
 use App\Support\Listing;
+use App\Support\SewingSpread;
 use App\Support\WipSummary;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
@@ -43,7 +45,7 @@ class FabricCuttingController extends Controller implements HasMiddleware
     public static function middleware(): array
     {
         return [
-            new Middleware('can:fabrics.view', only: ['index', 'show', 'export', 'wipExport', 'cuttingNote', 'batchNote', 'combinedBatchNote']),
+            new Middleware('can:fabrics.view', only: ['index', 'show', 'export', 'wipExport', 'spreadExport', 'cuttingNote', 'batchNote', 'combinedBatchNote']),
             new Middleware('can:fabrics.issue', only: ['handover', 'send', 'finish', 'destroyBatch']),
             new Middleware('can:fabrics.adjust', only: ['closeBatch']),
         ];
@@ -59,6 +61,30 @@ class FabricCuttingController extends Controller implements HasMiddleware
                 'report' => CuttingReport::for($from, $to),
                 'from' => $from,
                 'to' => $to,
+                'summary' => $this->summary(),
+            ]);
+        }
+
+        if ($request->input('lihat') === 'sebaran') {
+            [$spread, $range, $condition] = $this->spread($request);
+            $display = $request->input('tampil') === 'batch' ? 'batch' : 'barang';
+
+            return view('admin.fabric-cuttings.spread', [
+                'view' => 'sebaran',
+                'display' => $display,
+                'spread' => $spread,
+                'range' => $range,
+                'condition' => $condition,
+                'batchRows' => $display === 'batch'
+                    ? Listing::collection($spread->batches, $request, [
+                        'tanggal' => fn (array $row) => $row['batch']->date->timestamp * 100000 + $row['batch']->id,
+                        'pcs' => 'cut',
+                        'diterima' => 'received',
+                        'sisa' => 'open',
+                        'tutup' => 'closed_short',
+                    ], ['tanggal', 'desc'])
+                    : null,
+                'tailors' => Supplier::query()->where('is_tailor', true)->orderBy('name')->get(['id', 'name']),
                 'summary' => $this->summary(),
             ]);
         }
@@ -577,6 +603,64 @@ class FabricCuttingController extends Controller implements HasMiddleware
                 $row['oldest']?->format('d/m/Y') ?? '', $row['age'] ?? '',
             ]))
             ->download('ringkasan-wip-per-barang-'.now()->format('Y-m-d').'.xlsx');
+    }
+
+    /** Ekspor Sebaran Hasil Jahit (per barang, per penjahit, per batch) ke Excel. */
+    public function spreadExport(Request $request): StreamedResponse
+    {
+        [$spread, $range, $condition] = $this->spread($request);
+        $supplierId = $request->integer('supplier_id') ?: null;
+        $tailor = $supplierId ? Supplier::query()->find($supplierId)?->name : null;
+
+        return TableExport::make('Sebaran Hasil Jahit')
+            ->note('Per '.now()->format('d/m/Y H:i').' · tanggal potong '.$range->label().($tailor ? ' · penjahit '.$tailor : '').' · '.SewingSpread::CONDITIONS[$condition]
+                .'. Diterima = penerimaan barang yang sudah disetujui. Ditutup tanpa diterima = sisa batch yang ditutup manual.')
+            ->sheet('Per Barang', [
+                ['Barang', 'text'], ['SKU', 'text'], ['Nama Varian', 'text'], ['Hasil Potong', 'sum'], ['Diterima', 'sum'], ['Di Gudang', 'sum'],
+                ['Di Penjahit', 'sum'], ['Ditutup Tanpa Diterima', 'sum'], ['Lebih Terima', 'sum'], ['Menunggu Persetujuan', 'sum'], ['Sebaran', 'text'],
+            ], $spread->products->map(fn (array $row) => [
+                $row['group'], $row['product']->sku, $row['product']->name, $row['cut'], $row['received'], $row['warehouse'],
+                $row['tailor'], $row['closed_short'], $row['over'], $row['pending'],
+                collect($row['spread'])->map(fn ($place, $name) => "{$name}: kirim {$place['sent']}, terima {$place['received']}, sisa {$place['open']}")->implode('; '),
+            ]))
+            ->sheet('Per Penjahit', [
+                ['Penjahit', 'text'], ['Batch', 'sum'], ['Hasil Potong', 'sum'], ['Diterima', 'sum'], ['Belum Diterima', 'sum'],
+                ['Ditutup Tanpa Diterima', 'sum'], ['Lebih Terima', 'sum'], ['Batch Perlu Dicek', 'sum'],
+            ], $spread->tailors->map(fn (array $row) => [
+                $row['name'], $row['batches'], $row['cut'], $row['received'], $row['open'], $row['closed_short'], $row['over'], $row['flagged'],
+            ]))
+            ->sheet('Per Batch', [
+                ['No. Batch', 'text'], ['No. Cutting', 'text'], ['Tanggal Potong', 'text'], ['Posisi', 'text'], ['Status', 'text'], ['SKU', 'text'], ['Nama Barang', 'text'],
+                ['Hasil Potong', 'sum'], ['Diterima', 'sum'], ['Belum Diterima', 'sum'], ['Ditutup Tanpa Diterima', 'sum'], ['Lebih Terima', 'sum'],
+                ['Penerimaan', 'text'], ['Alasan Tutup', 'text'], ['Perlu Dicek', 'text'],
+            ], $spread->batches->flatMap(fn (array $row) => $row['lines']->map(fn (array $line) => [
+                $row['batch']->code, $row['batch']->cutting?->code ?? 'input manual', $row['batch']->date->format('d/m/Y'),
+                $row['batch']->supplier?->name ?? 'Gudang', $row['status'], $line['product']?->sku, $line['product']?->name,
+                $line['cut'], $line['received'], $line['warehouse'] + $line['tailor'], $line['closed_short'], $line['over'],
+                $row['inbounds']->map(fn ($in) => $in['code'].($in['posted'] ? '' : ' (belum disetujui)'))->implode(', '),
+                $row['batch']->close_reason ?? '', implode('; ', $row['flags']),
+            ])))
+            ->download('sebaran-hasil-jahit-'.now()->format('Y-m-d').'.xlsx');
+    }
+
+    /**
+     * Saringan Sebaran Hasil Jahit. Tanpa tanggal berarti semua tanggal,
+     * karena batch lama yang masih di penjahit justru yang perlu terlihat.
+     *
+     * @return array{0: SewingSpread, 1: DateRange, 2: string}
+     */
+    protected function spread(Request $request): array
+    {
+        $range = $request->filled('from') || $request->filled('to') ? DateRange::fromRequest($request) : new DateRange(null, null);
+        $condition = array_key_exists((string) $request->input('kondisi'), SewingSpread::CONDITIONS) ? (string) $request->input('kondisi') : 'semua';
+        $spread = SewingSpread::for(
+            $request->integer('supplier_id') ?: null,
+            $request->string('search')->trim()->value() ?: null,
+            $range,
+            $condition,
+        );
+
+        return [$spread, $range, $condition];
     }
 
     /** @return array{0: Carbon, 1: Carbon} */

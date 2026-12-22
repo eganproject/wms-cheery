@@ -1,4 +1,4 @@
-{{-- Judul, ringkasan, dan pilihan tampilan Cutting / WIP Jahit / Rekap. --}}
+{{-- Judul, ringkasan, dan pilihan tampilan Cutting / WIP Jahit / Sebaran / Rekap. --}}
 <x-ui.page-header title="Cutting & Jahit" icon="clipboard"
                   subtitle="Kain keluar masuk ke Cutting. Hasil potong per varian disimpan di gudang atau langsung ke penjahit (WIP Jahit), lalu selesai saat barang jadi diterima.">
     <x-slot name="actions">
@@ -19,13 +19,16 @@
                     hint="Belum diterima sebagai barang jadi" />
 </div>
 
-<div class="mb-4 flex rounded-xl bg-control p-1 sm:w-[36rem]">
+<div class="mb-4 flex rounded-xl bg-control p-1 sm:w-[44rem]">
     <a href="{{ route('admin.fabric-cuttings.index') }}"
        class="flex-1 rounded-lg px-3 py-2 text-center text-sm font-semibold {{ $view === 'cutting' ? 'bg-white text-ink-950 shadow-sm' : 'text-ink-500' }}">Cutting</a>
     <a href="{{ route('admin.fabric-cuttings.index', ['lihat' => 'gudang']) }}"
        class="flex-1 rounded-lg px-3 py-2 text-center text-sm font-semibold {{ $view === 'gudang' ? 'bg-white text-ink-950 shadow-sm' : 'text-ink-500' }}">Hasil Potong</a>
     <a href="{{ route('admin.fabric-cuttings.index', ['lihat' => 'jahit']) }}"
        class="flex-1 rounded-lg px-3 py-2 text-center text-sm font-semibold {{ $view === 'jahit' ? 'bg-white text-ink-950 shadow-sm' : 'text-ink-500' }}">WIP Jahit</a>
+    <a href="{{ route('admin.fabric-cuttings.index', ['lihat' => 'sebaran']) }}"
+       class="flex-1 rounded-lg px-3 py-2 text-center text-sm font-semibold {{ $view === 'sebaran' ? 'bg-white text-ink-950 shadow-sm' : 'text-ink-500' }}"
+       data-hint="Hasil jahit tersebar ke mana: masih di gudang, di penjahit mana, berapa yang sudah masuk Penerimaan Barang dan berapa yang tidak.">Sebaran</a>
     <a href="{{ route('admin.fabric-cuttings.index', ['lihat' => 'rekap']) }}"
        class="flex-1 rounded-lg px-3 py-2 text-center text-sm font-semibold {{ $view === 'rekap' ? 'bg-white text-ink-950 shadow-sm' : 'text-ink-500' }}">Rekap</a>
 </div>

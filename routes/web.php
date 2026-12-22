@@ -229,6 +229,7 @@ Route::middleware('auth')
         Route::get('fabric-cuttings', [FabricCuttingController::class, 'index'])->name('fabric-cuttings.index');
         Route::get('fabric-cuttings/rekap/export', [FabricCuttingController::class, 'export'])->name('fabric-cuttings.export');
         Route::get('fabric-cuttings/wip/export', [FabricCuttingController::class, 'wipExport'])->name('fabric-cuttings.wip-export');
+        Route::get('fabric-cuttings/sebaran/export', [FabricCuttingController::class, 'spreadExport'])->name('fabric-cuttings.spread-export');
         Route::get('fabric-cuttings/{fabricCutting}', [FabricCuttingController::class, 'show'])->name('fabric-cuttings.show');
         Route::get('fabric-cuttings/{fabricCutting}/surat-jalan', [FabricCuttingController::class, 'cuttingNote'])->name('fabric-cuttings.delivery-note');
         Route::get('sewing-batches/surat-jalan-gabungan', [FabricCuttingController::class, 'combinedBatchNote'])->name('sewing-batches.combined-delivery-note');
