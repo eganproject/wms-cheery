@@ -125,12 +125,27 @@
                                         <td class="text-right text-sm tabular-nums {{ $row['tailor'] ? '' : 'text-ink-300' }}">{{ $fmt($row['tailor']) }}</td>
                                         <td class="text-right text-sm tabular-nums {{ $row['closed_short'] ? 'font-semibold text-rose-700' : 'text-ink-300' }}">{{ $fmt($row['closed_short']) }}</td>
                                         <td class="text-xs text-ink-600">
-                                            @foreach ($row['spread'] as $place => $info)
-                                                <span class="block">
-                                                    <span class="font-medium text-ink-950">{{ $place }}</span>:
-                                                    {{ $fmt($info['sent']) }} pcs, diterima {{ $fmt($info['received']) }}<span class="font-medium">{{ $info['open'] ? ', sisa '.$fmt($info['open']) : '' }}</span><span class="text-rose-700">{{ $info['closed_short'] ? ', ditutup tanpa diterima '.$fmt($info['closed_short']) : '' }}</span>
-                                                </span>
+                                            @php
+                                                // Yang masih ada sisanya / ditutup ditampilkan duluan; sisanya dilipat.
+                                                $places = collect($row['spread'])->sortByDesc(fn ($info) => [$info['open'] + $info['closed_short'], $info['sent']]);
+                                                $placeLine = fn ($place, $info) => '<span class="font-medium text-ink-950">'.e($place).'</span>: '.$fmt($info['sent']).' pcs, diterima '.$fmt($info['received'])
+                                                    .($info['open'] ? '<span class="font-medium">, sisa '.$fmt($info['open']).'</span>' : '')
+                                                    .($info['closed_short'] ? '<span class="text-rose-700">, ditutup tanpa diterima '.$fmt($info['closed_short']).'</span>' : '');
+                                            @endphp
+                                            @foreach ($places->take(2) as $place => $info)
+                                                <span class="block">{!! $placeLine($place, $info) !!}</span>
                                             @endforeach
+                                            @if ($places->count() > 2)
+                                                <details class="group">
+                                                    <summary class="cursor-pointer list-none font-medium text-sky-700 hover:underline">
+                                                        <span class="group-open:hidden">… +{{ $places->count() - 2 }} lainnya</span>
+                                                        <span class="hidden group-open:inline">Sembunyikan</span>
+                                                    </summary>
+                                                    @foreach ($places->skip(2) as $place => $info)
+                                                        <span class="block">{!! $placeLine($place, $info) !!}</span>
+                                                    @endforeach
+                                                </details>
+                                            @endif
                                             @if ($row['over'] || $row['pending'])
                                                 <span class="block text-amber-700">
                                                     {{ $row['over'] ? 'Lebih terima '.$fmt($row['over']).' pcs' : '' }}{{ $row['over'] && $row['pending'] ? ' · ' : '' }}{{ $row['pending'] ? 'belum disetujui '.$fmt($row['pending']).' pcs' : '' }}

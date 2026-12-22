@@ -144,4 +144,18 @@ class SewingSpreadTest extends TestCase
             ->get(route('admin.fabric-cuttings.spread-export', ['supplier_id' => $this->sri->id]))
             ->assertOk();
     }
+
+    public function test_long_spread_list_is_folded(): void
+    {
+        foreach (range(1, 4) as $i) {
+            $tailor = Supplier::create(['code' => 'SUP-X'.$i, 'name' => 'Penjahit Ke'.$i, 'is_active' => true, 'is_tailor' => true]);
+            $this->batch($tailor, ['GMS-S' => $i]);
+        }
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.fabric-cuttings.index', ['lihat' => 'sebaran']))
+            ->assertOk()
+            ->assertSee('+2 lainnya')
+            ->assertSee('Penjahit Ke1');
+    }
 }
