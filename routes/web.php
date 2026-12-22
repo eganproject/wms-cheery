@@ -27,6 +27,7 @@ use App\Http\Controllers\Admin\ShipmentImportController;
 use App\Http\Controllers\Admin\ShipmentOrderCancellationController;
 use App\Http\Controllers\Admin\ShipmentSkuMatchController;
 use App\Http\Controllers\Admin\StockAdjustmentController;
+use App\Http\Controllers\Admin\ProductStockController;
 use App\Http\Controllers\Admin\MobileAppReleaseController;
 use App\Http\Controllers\Admin\StockApiAllowedIpController;
 use App\Http\Controllers\Admin\StockMovementController;
@@ -111,6 +112,7 @@ Route::middleware('auth')
         Route::post('products/variants/{product_group}/attach', [ProductGroupController::class, 'attach'])->name('products.groups.attach');
         Route::delete('products/variants/{product_group}/variants/{product}', [ProductGroupController::class, 'detach'])->name('products.groups.detach');
         Route::put('products/{product}/fabrics', [ProductFabricController::class, 'update'])->name('products.fabrics.update');
+        Route::patch('products/{product}/stock', [ProductStockController::class, 'update'])->name('products.stock.update');
         Route::resource('products', ProductController::class);
         // Barang bervarian dikelola dari halaman Barang. URL lama menu
         // Produk Varian diarahkan ke sana.

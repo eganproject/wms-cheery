@@ -306,7 +306,11 @@
                             </p>
                             <p class="mt-2 flex items-start gap-1.5 text-[11px] text-ink-500">
                                 <x-icon name="info" class="mt-px h-3.5 w-3.5 shrink-0 text-ink-300" />
-                                Stok hanya berubah lewat dokumen stok seperti penerimaan barang, pesanan marketplace, dan penjualan manual.
+                                @if (auth()->user()?->isSuperAdmin())
+                                    Stok tidak diubah di form ini. Pakai tombol <strong>Edit Stok</strong> di atas: perubahannya dicatat sebagai penyesuaian stok.
+                                @else
+                                    Stok hanya berubah lewat dokumen stok seperti penerimaan barang, pesanan marketplace, dan penjualan manual.
+                                @endif
                             </p>
                         </div>
                     @endif
