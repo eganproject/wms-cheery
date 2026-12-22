@@ -215,7 +215,9 @@
                                 </td>
                                 <td class="text-right text-sm tabular-nums {{ $row['after'] < 0 ? 'text-rose-600' : 'text-ink-600' }}">{{ $fabric->format($row['after']) }}</td>
                             </tr>
-                            <tr x-show="open" x-cloak class="bg-ink-50/60">
+                            {{-- Rincian baru dibentuk saat dibuka: ratusan jenis kain tetap ringan di peramban. --}}
+                            <template x-if="open">
+                            <tr class="bg-ink-50/60">
                                 <td colspan="7" class="!py-0">
                                     <table class="w-full text-sm">
                                         <thead>
@@ -243,6 +245,7 @@
                                     </table>
                                 </td>
                             </tr>
+                            </template>
                         </tbody>
                     @endforeach
                 </table>

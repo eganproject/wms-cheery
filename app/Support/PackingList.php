@@ -3,9 +3,9 @@
 namespace App\Support;
 
 use App\Models\Product;
-use App\Models\ShipmentOrder;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Daftar barang yang harus dikemas untuk sekumpulan resi hasil import,
@@ -39,8 +39,7 @@ class PackingList
     public function __construct(
         public readonly Collection $rows,
         public readonly array $totals,
-    ) {
-    }
+    ) {}
 
     /**
      * Susun daftar dari resi yang belum dikirim dan belum dibatalkan.
@@ -63,7 +62,7 @@ class PackingList
             $mode,
             // Nilai mentah (Y-m-d H:i:s) cukup dipotong; sama dengan DATE() di SQL
             // dan jauh lebih ringan daripada membuat Carbon untuk tiap resi.
-            fn (ShipmentOrder $order) => substr((string) $order->getRawOriginal('ship_by'), 0, 10),
+            fn (object $order) => substr((string) $order->ship_by, 0, 10),
         );
         ksort($lists);
 
@@ -71,7 +70,7 @@ class PackingList
     }
 
     /**
-     * @param  (\Closure(ShipmentOrder): ?string)|null  $bucket
+     * @param  (\Closure(object): ?string)|null  $bucket  menerima baris resi (id, tracking_number, ship_by)
      * @return array<string, self>
      */
     protected static function grouped(Builder $orders, string $mode, ?\Closure $bucket = null): array
@@ -79,71 +78,116 @@ class PackingList
         $groups = [];
         $recipes = collect();
 
-        // Hanya kolom yang dibaca di sini: resi besar jadi jauh lebih ringan.
-        if ($orders->getQuery()->columns === null) {
-            $orders->select(['shipment_orders.id', 'shipment_orders.tracking_number', 'shipment_orders.ship_by']);
-        }
-
-        $orders
+        // Satu query untuk menyaring resinya (saringan "belum dikirim" cukup
+        // berat), lalu isi resi dibaca per potongan lewat id saja. Dulu
+        // saringan itu diulang di setiap potongan 500 resi, sehingga ribuan
+        // resi terbuka berarti puluhan query berat. Semuanya dibaca sebagai
+        // baris biasa (bukan model) supaya puluhan ribu resi tetap ringan.
+        $rows = $orders
             ->open()
-            ->with([
-                'items:id,shipment_order_id,product_id,sku,product_name,quantity',
-                'outbound.items:id,outbound_id,product_id,quantity,scanned_quantity',
-            ])
             ->reorder()
-            // Per id, bukan offset: tetap cepat sampai halaman terakhir.
-            ->chunkById(500, function (Collection $chunk) use (&$groups, &$recipes, $mode, $bucket) {
-                $recipes = static::recipes($chunk, $recipes);
+            ->toBase()
+            ->select(['shipment_orders.id', 'shipment_orders.tracking_number', 'shipment_orders.ship_by'])
+            ->orderBy('shipment_orders.id')
+            ->get()
+            ->unique('id');
 
-                foreach ($chunk as $order) {
-                    $key = $bucket ? (string) $bucket($order) : '';
-                    $group = &$groups[$key];
-                    $group ??= ['lines' => [], 'orders' => 0, 'done' => 0];
-                    $group['orders']++;
-                    $orderLines = $mode === self::BY_PRODUCT
-                        ? static::linesOf($order, $recipes)
-                        : static::skuLinesOf($order, $recipes);
-                    $complete = true;
+        foreach ($rows->chunk(1000) as $chunk) {
+            $ids = $chunk->pluck('id')->map(fn ($id) => (int) $id)->all();
+            $items = [];
 
-                    foreach ($orderLines as $lineKey => $line) {
-                        $group['lines'][$lineKey] ??= [
-                            'product_id' => $line['product_id'],
-                            'sku' => $line['sku'],
-                            'name' => $line['name'],
-                            'from_bundle' => false,
-                            'ordered' => 0,
-                            'scanned' => 0,
-                            'orders' => 0,
-                            'open_orders' => 0,
-                            'open_resi' => [],
-                        ];
-                        $target = &$group['lines'][$lineKey];
+            foreach (DB::table('shipment_order_items')
+                ->whereIn('shipment_order_id', $ids)
+                ->orderBy('id')
+                ->get(['shipment_order_id', 'product_id', 'sku', 'product_name', 'quantity']) as $item) {
+                $items[$item->shipment_order_id][] = $item;
+            }
 
-                        $scanned = min($line['scanned'], $line['quantity']);
-                        $target['ordered'] += $line['quantity'];
-                        $target['scanned'] += $scanned;
-                        $target['orders']++;
-                        $target['from_bundle'] = $target['from_bundle'] || $line['from_bundle'];
+            // Dokumen kirim terbaru per resi (sama dengan relasi outbound).
+            $outbounds = DB::table('outbounds')
+                ->whereIn('id', DB::table('outbounds')
+                    ->whereIn('shipment_order_id', $ids)
+                    ->groupBy('shipment_order_id')
+                    ->selectRaw('MAX(id)'))
+                ->get(['id', 'shipment_order_id', 'resi_verified_at'])
+                ->keyBy('shipment_order_id');
+            $outboundItems = [];
 
-                        if ($scanned < $line['quantity']) {
-                            $complete = false;
-                            $target['open_orders']++;
-
-                            if (count($target['open_resi']) < self::RESI_SAMPLE) {
-                                $target['open_resi'][] = $order->tracking_number;
-                            }
-                        }
-
-                        unset($target);
-                    }
-
-                    if ($complete && $orderLines !== [] && $order->outbound?->isResiVerified()) {
-                        $group['done']++;
-                    }
-
-                    unset($group);
+            if ($outbounds->isNotEmpty()) {
+                foreach (DB::table('outbound_items')
+                    ->whereIn('outbound_id', $outbounds->pluck('id')->all())
+                    ->orderBy('id')
+                    ->get(['outbound_id', 'product_id', 'quantity', 'scanned_quantity']) as $item) {
+                    $outboundItems[$item->outbound_id][] = $item;
                 }
-            }, 'shipment_orders.id', 'id');
+            }
+
+            $orderData = $chunk->map(function (object $row) use (&$items, $outbounds, &$outboundItems) {
+                $outbound = $outbounds->get($row->id);
+
+                return (object) [
+                    'id' => (int) $row->id,
+                    'tracking_number' => $row->tracking_number,
+                    'ship_by' => $row->ship_by,
+                    'items' => $items[$row->id] ?? [],
+                    'outbound' => $outbound ? (object) [
+                        'resi_verified_at' => $outbound->resi_verified_at,
+                        'items' => $outboundItems[$outbound->id] ?? [],
+                    ] : null,
+                ];
+            });
+
+            $recipes = static::recipes($orderData, $recipes);
+
+            foreach ($orderData as $order) {
+                $key = $bucket ? (string) $bucket($order) : '';
+                $group = &$groups[$key];
+                $group ??= ['lines' => [], 'orders' => 0, 'done' => 0];
+                $group['orders']++;
+                $orderLines = $mode === self::BY_PRODUCT
+                    ? static::linesOf($order, $recipes)
+                    : static::skuLinesOf($order, $recipes);
+                $complete = true;
+
+                foreach ($orderLines as $lineKey => $line) {
+                    $group['lines'][$lineKey] ??= [
+                        'product_id' => $line['product_id'],
+                        'sku' => $line['sku'],
+                        'name' => $line['name'],
+                        'from_bundle' => false,
+                        'ordered' => 0,
+                        'scanned' => 0,
+                        'orders' => 0,
+                        'open_orders' => 0,
+                        'open_resi' => [],
+                    ];
+                    $target = &$group['lines'][$lineKey];
+
+                    $scanned = min($line['scanned'], $line['quantity']);
+                    $target['ordered'] += $line['quantity'];
+                    $target['scanned'] += $scanned;
+                    $target['orders']++;
+                    $target['from_bundle'] = $target['from_bundle'] || $line['from_bundle'];
+
+                    if ($scanned < $line['quantity']) {
+                        $complete = false;
+                        $target['open_orders']++;
+
+                        if (count($target['open_resi']) < self::RESI_SAMPLE) {
+                            $target['open_resi'][] = $order->tracking_number;
+                        }
+                    }
+
+                    unset($target);
+                }
+
+                if ($complete && $orderLines !== [] && $order->outbound !== null && $order->outbound->resi_verified_at !== null) {
+                    $group['done']++;
+                }
+
+                unset($group);
+            }
+        }
 
         $productIds = collect($groups)->flatMap(fn (array $group) => array_column($group['lines'], 'product_id'))->filter()->unique();
         $products = $productIds->isEmpty() ? collect() : Product::query()
@@ -215,7 +259,7 @@ class PackingList
      * @param  Collection<int, Product>  $recipes
      * @return array<string, array<string, mixed>>
      */
-    protected static function linesOf(ShipmentOrder $order, Collection $recipes): array
+    protected static function linesOf(object $order, Collection $recipes): array
     {
         $lines = [];
         $add = function (string $key, array $line) use (&$lines) {
@@ -307,11 +351,13 @@ class PackingList
      * @param  Collection<int, Product>  $recipes
      * @return array<string, array<string, mixed>>
      */
-    protected static function skuLinesOf(ShipmentOrder $order, Collection $recipes): array
+    protected static function skuLinesOf(object $order, Collection $recipes): array
     {
-        $pool = $order->outbound
-            ? $order->outbound->items->groupBy('product_id')->map(fn ($items) => (int) $items->sum('scanned_quantity'))->all()
-            : [];
+        $pool = [];
+
+        foreach ($order->outbound->items ?? [] as $item) {
+            $pool[$item->product_id] = ($pool[$item->product_id] ?? 0) + (int) $item->scanned_quantity;
+        }
 
         $lines = [];
         $bundles = [];
@@ -371,7 +417,7 @@ class PackingList
     /**
      * Barang yang disebut pesanan, berikut isi paketnya.
      *
-     * @param  Collection<int, ShipmentOrder>  $orders
+     * @param  Collection<int, object>  $orders  baris resi dari grouped()
      * @return Collection<int, Product>
      */
     protected static function recipes(Collection $orders, ?Collection $known = null): Collection
@@ -380,7 +426,7 @@ class PackingList
 
         // Barang yang sudah dimuat di potongan sebelumnya tidak dibaca ulang.
         $ids = $orders
-            ->flatMap(fn (ShipmentOrder $order) => $order->items->pluck('product_id'))
+            ->flatMap(fn (object $order) => array_column($order->items, 'product_id'))
             ->filter()
             ->unique()
             ->reject(fn ($id) => $known->has($id));
