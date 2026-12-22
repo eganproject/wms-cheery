@@ -45,7 +45,12 @@ class InboundController extends Controller implements HasMiddleware
     {
         $inbounds = $this->filtered($request)
             // Nama pemasok tampil di setiap baris tabel.
-            ->with(['user', 'supplier', 'sewingBatch:id,code,fabric_cutting_id,supplier_id'])
+            ->with([
+                'user', 'supplier', 'sewingBatch:id,code,fabric_cutting_id,supplier_id',
+                // Ringkasan "SKU (qty)" di kolom Barang.
+                'items' => fn ($query) => $query->select('id', 'inbound_id', 'product_id', 'quantity')->orderBy('id'),
+                'items.product:id,sku',
+            ])
             ->withCount('items')
             ->withSum('items', 'quantity')
             ->latest('date')

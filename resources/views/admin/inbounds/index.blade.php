@@ -68,6 +68,7 @@
                             <th><x-ui.sort key="date" first="desc">Dokumen</x-ui.sort></th>
                             <th><x-ui.sort key="supplier">Pemasok</x-ui.sort></th>
                             <th><span class="inline-flex items-center gap-1">Kode Jahit <x-ui.hint text="Batch jahit (JHT-) yang diterima lewat dokumen ini. Kosong bila bukan dari penjahit." /></span></th>
+                            <th><span class="inline-flex items-center gap-1">Barang <x-ui.hint text="SKU dan jumlah unit yang diterima, misal ABC (20). Bila barangnya banyak, hanya 3 yang pertama ditampilkan; lihat semuanya di detail." /></span></th>
                             <th class="text-right"><span class="inline-flex items-center gap-1"><x-ui.sort key="items" first="desc">Baris</x-ui.sort> <x-ui.hint text="Jumlah jenis barang (baris) dalam dokumen." /></span></th>
                             <th class="text-right"><span class="inline-flex items-center gap-1"><x-ui.sort key="quantity" first="desc">Total Unit</x-ui.sort> <x-ui.hint text="Jumlah seluruh unit yang diterima, termasuk yang rusak." /></span></th>
                             <th><span class="inline-flex items-center gap-1"><x-ui.sort key="status">Status</x-ui.sort> <x-ui.hint text="Draft masih bisa diubah. Menunggu = perlu persetujuan. Disetujui = stok sudah bertambah." /></span></th>
@@ -92,6 +93,14 @@
                                         <a href="{{ $inbound->sewingBatch->url() }}" class="font-mono text-sm text-brand-700 hover:underline">{{ $inbound->sewingBatch->code }}</a>
                                     @else
                                         <span class="text-sm text-ink-300">—</span>
+                                    @endif
+                                </td>
+                                <td class="text-xs text-ink-600">
+                                    @foreach ($inbound->items->take(3) as $item)
+                                        <span class="block whitespace-nowrap"><span class="font-mono font-medium text-ink-950">{{ $item->product?->sku ?: '—' }}</span> ({{ number_format($item->quantity, 0, ',', '.') }})</span>
+                                    @endforeach
+                                    @if ($inbound->items->count() > 3)
+                                        <a href="{{ route('admin.inbounds.show', $inbound) }}" class="mt-0.5 inline-block font-medium text-sky-700 hover:underline">… +{{ $inbound->items->count() - 3 }} lainnya</a>
                                     @endif
                                 </td>
                                 <td class="text-right text-sm text-ink-600">{{ $inbound->items_count }}</td>
@@ -144,7 +153,17 @@
                             </div>
                             <x-ui.badge :variant="$inbound->statusVariant()">{{ $inbound->statusLabel() }}</x-ui.badge>
                         </div>
-                        <p class="mt-2 text-xs text-ink-500">
+                        @if ($inbound->items->isNotEmpty())
+                            <p class="mt-2 text-xs text-ink-600">
+                                @foreach ($inbound->items->take(3) as $item)
+                                    <span class="font-mono font-medium text-ink-950">{{ $item->product?->sku ?: '—' }}</span> ({{ number_format($item->quantity, 0, ',', '.') }}){{ ! $loop->last ? ',' : '' }}
+                                @endforeach
+                                @if ($inbound->items->count() > 3)
+                                    <span class="text-ink-400">… +{{ $inbound->items->count() - 3 }} lainnya</span>
+                                @endif
+                            </p>
+                        @endif
+                        <p class="mt-1 text-xs text-ink-500">
                             {{ $inbound->items_count }} baris &middot;
                             <span class="font-medium text-ink-950">{{ number_format((int) $inbound->items_sum_quantity, 0, ',', '.') }}</span> unit
                         </p>
