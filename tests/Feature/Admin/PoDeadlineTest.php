@@ -150,6 +150,42 @@ class PoDeadlineTest extends TestCase
         $this->actingAs($this->admin)->get('/admin/orders/po-deadlines/2026-99-99')->assertNotFound();
     }
 
+    public function test_sku_search_narrows_counts_list_day_and_plan(): void
+    {
+        // Paket berisi Helena 3: resinya ikut tercari lewat isi paketnya.
+        $bundle = Product::create(['sku' => 'Set Helena', 'name' => 'Set Helena', 'unit' => 'pcs', 'min_stock' => 0, 'type' => Product::TYPE_BUNDLE]);
+        $bundle->bundleComponents()->create(['component_id' => Product::where('sku', 'Helena 3')->value('id'), 'quantity' => 2]);
+        $kalea = ShipmentOrder::where('tracking_number', 'JX04')->firstOrFail();
+        $kalea->items()->create(['sku' => 'Set Helena', 'product_id' => $bundle->id, 'quantity' => 1, 'product_name' => 'Set Helena']);
+
+        $response = $this->actingAs($this->admin)->get(route('admin.orders.deadlines', ['sku' => 'helena']))
+            ->assertOk()
+            ->assertSee('data-deadline-search', false)
+            ->assertSee('JX01')->assertSee('JX04')->assertDontSee('JX05');
+        $this->assertSame(4, $response->viewData('total'));
+        $this->assertSame(0, $response->viewData('buckets')['missing']['total']);
+        // Tautan tanggal dan rencana produksi membawa pencarian SKU.
+        $response->assertSee(route('admin.orders.deadlines.day', ['date' => '2026-06-13', 'sku' => 'helena']), false);
+
+        $this->actingAs($this->admin)->get(route('admin.orders.deadlines', ['sku' => 'Kalea']))
+            ->assertOk()->assertSee('JX04')->assertDontSee('JX01');
+
+        // Rincian tanggal 24 Juni: hanya baris Helena 3, Kalea 1 di resi yang sama tidak ditampilkan.
+        $day = $this->actingAs($this->admin)->get(route('admin.orders.deadlines.day', ['date' => '2026-06-24', 'sku' => 'helena']))
+            ->assertOk()->assertSee('data-day-sku', false);
+        $this->assertSame(['Helena 3'], $day->viewData('products')->pluck('sku')->all());
+        $this->assertSame(2, $day->viewData('totals')['remaining']);
+
+        $plan = $this->actingAs($this->admin)
+            ->get(route('admin.orders.deadlines.production', ['dari' => '2026-06-12', 'sampai' => '2026-06-24', 'sku' => 'helena']))
+            ->assertOk()->viewData('plan');
+        $this->assertSame(['Helena 3'], $plan->rows->pluck('sku')->all());
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.orders.deadlines.production.excel', ['dari' => '2026-06-12', 'sampai' => '2026-06-24', 'sku' => 'helena']))
+            ->assertOk();
+    }
+
     public function test_production_plan_uses_stock_for_earlier_deadlines_first(): void
     {
         Product::where('sku', 'Helena 3')->first()->forceFill(['stock' => 2])->save();

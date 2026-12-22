@@ -7,7 +7,7 @@
     use App\Support\PackingList;
 
     $num = fn ($value) => number_format((int) $value, 0, ',', '.');
-    $carry = array_filter(request()->only(['jenis', 'tahap', 'store', 'courier', 'per']), fn ($value) => filled($value));
+    $carry = array_filter(request()->only(['jenis', 'tahap', 'store', 'courier', 'sku', 'per']), fn ($value) => filled($value));
     $dates = $plan->dates;
     $keys = $dates->map(fn ($date) => $date->format('Y-m-d'));
     $planUrl = fn ($list, array $set = []) => route('admin.orders.deadlines.production',
@@ -65,6 +65,22 @@
                 @endforeach
             </div>
         </div>
+        <form method="GET" action="{{ route('admin.orders.deadlines.production') }}" class="flex flex-col gap-1.5 sm:flex-row sm:items-center" data-plan-sku>
+            <span class="w-24 shrink-0 text-xs text-ink-500">Cari SKU</span>
+            @foreach (array_merge(array_diff_key($carry, ['sku' => 1]), ['tanggal' => $keys->implode(',')]) as $name => $value)
+                @if (filled($value))
+                    <input type="hidden" name="{{ $name }}" value="{{ $value }}">
+                @endif
+            @endforeach
+            <div class="flex flex-wrap items-center gap-2">
+                <input type="search" name="sku" value="{{ request('sku') }}" maxlength="100" placeholder="Semua SKU" aria-label="Cari SKU"
+                       class="form-control w-56 font-mono" title="Hanya barang dengan SKU ini. Boleh sebagian SKU.">
+                <x-ui.button type="submit" variant="secondary">Cari</x-ui.button>
+                @if (filled(request('sku')))
+                    <a href="{{ $planUrl($keys, ['sku' => null]) }}" class="text-xs text-ink-500 hover:text-ink-950">Hapus pencarian</a>
+                @endif
+            </div>
+        </form>
         <form method="GET" action="{{ route('admin.orders.deadlines.production') }}" class="flex flex-col gap-1.5 sm:flex-row sm:items-center">
             <span class="w-24 shrink-0 text-xs text-ink-500">Rentang</span>
             @foreach ($carry as $name => $value)

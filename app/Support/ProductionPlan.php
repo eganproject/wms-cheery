@@ -45,7 +45,7 @@ class ProductionPlan
      * @param  \Closure(): Builder  $base  resi yang belum dikirim (sudah tersaring)
      * @param  Collection<int, Carbon>  $dates
      */
-    public static function for(\Closure $base, Collection $dates, string $mode = PackingList::BY_PRODUCT): self
+    public static function for(\Closure $base, Collection $dates, string $mode = PackingList::BY_PRODUCT, ?string $sku = null): self
     {
         $dates = $dates->sortBy(fn (Carbon $date) => $date->timestamp)->values();
         $selected = $dates->map(fn (Carbon $date) => $date->format('Y-m-d'))->flip();
@@ -180,6 +180,9 @@ class ProductionPlan
                 ];
             })
             ->filter(fn (array $row) => $row['needed'] > 0)
+            // Pencarian SKU: hanya barang yang dicari, bukan SKU lain yang
+            // kebetulan satu resi (hitungannya tidak lengkap).
+            ->filter(fn (array $row) => $sku === null || str_contains(mb_strtolower((string) $row['sku']), mb_strtolower($sku)))
             ->sortBy([['short', 'desc'], ['needed', 'desc'], ['sku', 'asc']])
             ->values();
 

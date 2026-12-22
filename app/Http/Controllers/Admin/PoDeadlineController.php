@@ -211,7 +211,15 @@ class PoDeadlineController extends Controller implements HasMiddleware
         $stocks = Product::query()
             ->whereIn('id', $list->rows->pluck('product_id')->filter()->unique())
             ->pluck('stock', 'id');
-        $products = $list->rows
+        $rows = self::matchingRows($list->rows, self::skuTerm($request));
+        $totals = self::skuTerm($request) === null ? $list->totals : array_merge($list->totals, [
+            'skus' => $rows->count(),
+            'ordered' => (int) $rows->sum('ordered'),
+            'scanned' => (int) $rows->sum('scanned'),
+            'remaining' => (int) $rows->sum('remaining'),
+            'unmatched' => $rows->where('matched', false)->count(),
+        ]);
+        $products = $rows
             ->map(fn (array $row) => $row + [
                 'stock' => $row['product_id'] !== null && $stocks->has($row['product_id']) ? (int) $stocks[$row['product_id']] : null,
             ])
@@ -257,7 +265,7 @@ class PoDeadlineController extends Controller implements HasMiddleware
                 'overdue' => (int) ($summary->overdue ?? 0),
                 'priority' => (int) ($summary->priority ?? 0),
             ],
-            'totals' => $list->totals,
+            'totals' => $totals,
             'products' => $products,
             'stores' => $spread('store_name'),
             'couriers' => $spread('courier'),
@@ -340,13 +348,14 @@ class PoDeadlineController extends Controller implements HasMiddleware
         $stage = array_key_exists((string) $request->input('tahap'), self::STAGES) ? (string) $request->input('tahap') : '';
         $mode = $request->input('per') === PackingList::BY_SKU ? PackingList::BY_SKU : PackingList::BY_PRODUCT;
         $dates = ProductionPlan::datesFrom($request->input('tanggal'), $request->input('dari'), $request->input('sampai'));
-        $plan = ProductionPlan::for(fn () => $this->base($request, $kind, $stage), $dates, $mode);
+        $plan = ProductionPlan::for(fn () => $this->base($request, $kind, $stage), $dates, $mode, self::skuTerm($request));
 
         $description = collect([
             'Jenis: '.self::KINDS[$kind],
             $stage !== '' ? 'Tahap: '.self::STAGES[$stage] : null,
             $request->filled('store') ? 'Toko: '.$request->string('store') : null,
             $request->filled('courier') ? 'Kurir: '.$request->string('courier') : null,
+            self::skuTerm($request) ? 'SKU mengandung: '.self::skuTerm($request) : null,
             'Ringkas per: '.($mode === PackingList::BY_SKU ? 'SKU di resi' : 'barang (paket dipecah)'),
             'Tanggal batas kirim: '.($dates->isEmpty() ? '—' : self::describeDates($dates)),
         ])->filter()->implode(' · ');
@@ -426,7 +435,39 @@ class PoDeadlineController extends Controller implements HasMiddleware
                 ->where('shipment_orders.is_preorder', true)
                 ->orWhere('shipment_orders.po_days', '>', 0)))
             ->when($request->filled('store'), fn (Builder $query) => $query->where('shipment_orders.store_name', $request->string('store')))
-            ->when($request->filled('courier'), fn (Builder $query) => $query->where('shipment_orders.courier', $request->string('courier')));
+            ->when($request->filled('courier'), fn (Builder $query) => $query->where('shipment_orders.courier', $request->string('courier')))
+            ->when(self::skuTerm($request), function (Builder $query, string $term) {
+                $like = '%'.addcslashes($term, '%_\\').'%';
+
+                // SKU di resi, atau barang isi paket yang dipesan lewat SKU paket.
+                $query->whereHas('items', fn (Builder $items) => $items->where(fn (Builder $items) => $items
+                    ->where('sku', 'like', $like)
+                    ->orWhereHas('product.bundleComponents.component', fn (Builder $component) => $component->where('sku', 'like', $like))));
+            });
+    }
+
+    /**
+     * Saat mencari SKU, baris barang yang ikut terbawa resi yang sama (SKU
+     * lain dalam satu resi) tidak ditampilkan: hitungannya tidak lengkap
+     * karena resi yang tidak memuat SKU yang dicari tidak ikut dibaca.
+     *
+     * @param  \Illuminate\Support\Collection<int, array<string, mixed>>  $rows
+     */
+    public static function matchingRows($rows, ?string $term)
+    {
+        if ($term === null) {
+            return $rows;
+        }
+
+        return $rows->filter(fn (array $row) => str_contains(mb_strtolower((string) $row['sku']), mb_strtolower($term)))->values();
+    }
+
+    /** Kata kunci SKU dari ?sku=, sudah dirapikan; null bila kosong. */
+    public static function skuTerm(Request $request): ?string
+    {
+        $term = trim((string) $request->input('sku'));
+
+        return $term === '' ? null : mb_substr($term, 0, 100);
     }
 
     /**

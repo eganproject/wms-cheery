@@ -7,7 +7,7 @@
     use App\Support\PackingList;
 
     $num = fn ($value) => number_format((int) $value, 0, ',', '.');
-    $carry = array_filter(request()->only(['jenis', 'tahap', 'store', 'courier']), fn ($value) => filled($value));
+    $carry = array_filter(request()->only(['jenis', 'tahap', 'store', 'courier', 'sku']), fn ($value) => filled($value));
     $dayUrl = fn ($day, array $set = []) => route('admin.orders.deadlines.day', ['date' => $day->format('Y-m-d')] + $set + $carry);
     $today = $now->copy()->startOfDay();
     $diff = (int) $today->diffInDays($day, false);
@@ -33,6 +33,14 @@
             <x-ui.button :href="$dayUrl($day->copy()->addDay())" variant="secondary" title="Tanggal berikutnya">Berikutnya <x-icon name="chevron-right" class="h-4 w-4" /></x-ui.button>
         </x-slot>
     </x-ui.page-header>
+
+    @if (filled(request('sku')))
+        <div class="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-4 py-2 text-sm text-brand-900" data-day-sku>
+            <x-icon name="search" class="h-4 w-4" />
+            <span>Hanya resi yang memuat SKU <span class="font-mono font-medium">{{ request('sku') }}</span>.</span>
+            <a href="{{ route('admin.orders.deadlines.day', ['date' => $day->format('Y-m-d')] + array_diff_key($carry, ['sku' => 1])) }}" class="ml-auto text-xs text-brand-800 underline hover:text-brand-950">Hapus pencarian</a>
+        </div>
+    @endif
 
     <div class="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4" data-day-summary>
         <x-ui.stat-card label="Resi" :value="$num($summary['total'])" icon="document" accent

@@ -15,9 +15,9 @@
 
     // Klik tanggal membuka rinciannya: barang, jumlah, stok, kurir, dan resinya.
     $dayLink = fn ($day) => route('admin.orders.deadlines.day', ['date' => $day->format('Y-m-d')]
-        + array_filter(request()->only(['jenis', 'tahap', 'store', 'courier']), fn ($value) => filled($value)));
+        + array_filter(request()->only(['jenis', 'tahap', 'store', 'courier', 'sku']), fn ($value) => filled($value)));
 
-    $planCarry = array_filter(request()->only(['jenis', 'tahap', 'store', 'courier']), fn ($value) => filled($value));
+    $planCarry = array_filter(request()->only(['jenis', 'tahap', 'store', 'courier', 'sku']), fn ($value) => filled($value));
     $planBase = route('admin.orders.deadlines.production', $planCarry);
 
     $pill = 'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs whitespace-nowrap transition';
@@ -89,28 +89,43 @@
                 @endforeach
             </div>
         </div>
-        @if ($stores->count() > 1 || $couriers->count() > 1 || request()->hasAny(['store', 'courier']))
-            <form method="GET" action="{{ route('admin.orders.deadlines') }}" class="flex flex-col gap-1.5 sm:flex-row sm:items-center">
-                <span class="w-20 shrink-0 text-xs text-ink-500">Toko / kurir</span>
-                @foreach ($keep(['store', 'courier']) as $name => $value)
-                    <input type="hidden" name="{{ $name }}" value="{{ $value }}">
-                @endforeach
-                <div class="flex flex-wrap gap-2">
+        <form method="GET" action="{{ route('admin.orders.deadlines') }}" class="flex flex-col gap-1.5 sm:flex-row sm:items-center" data-deadline-search>
+            <span class="w-20 shrink-0 text-xs text-ink-500">Cari</span>
+            @foreach ($keep(['store', 'courier', 'sku']) as $name => $value)
+                <input type="hidden" name="{{ $name }}" value="{{ $value }}">
+            @endforeach
+            <div class="flex flex-wrap items-center gap-2">
+                <div class="relative">
+                    <span class="pointer-events-none absolute left-0 top-0 flex h-8 w-8 items-center justify-center text-ink-400">
+                        <x-icon name="search" class="h-4 w-4" />
+                    </span>
+                    <input type="search" name="sku" value="{{ request('sku') }}" maxlength="100"
+                           placeholder="Cari SKU, lalu Enter" aria-label="Cari SKU"
+                           title="Hanya resi yang memuat SKU ini (termasuk paket yang berisi SKU ini). Boleh sebagian SKU."
+                           class="form-control w-64 pl-8 font-mono">
+                </div>
+                @if ($stores->count() > 1 || request()->filled('store'))
                     <select name="store" class="form-control w-auto min-w-40" onchange="this.form.requestSubmit ? this.form.requestSubmit() : this.form.submit()" aria-label="Toko">
                         <option value="">Semua toko</option>
                         @foreach ($stores as $store)
                             <option value="{{ $store }}" @selected(request('store') === $store)>{{ $store }}</option>
                         @endforeach
                     </select>
+                @endif
+                @if ($couriers->count() > 1 || request()->filled('courier'))
                     <select name="courier" class="form-control w-auto min-w-40" onchange="this.form.requestSubmit ? this.form.requestSubmit() : this.form.submit()" aria-label="Kurir">
                         <option value="">Semua kurir</option>
                         @foreach ($couriers as $courier)
                             <option value="{{ $courier }}" @selected(request('courier') === $courier)>{{ $courier }}</option>
                         @endforeach
                     </select>
-                </div>
-            </form>
-        @endif
+                @endif
+                <button type="submit" class="btn btn-default">Cari</button>
+                @if (request()->hasAny(['sku', 'store', 'courier']) && request()->anyFilled(['sku', 'store', 'courier']))
+                    <a href="{{ route('admin.orders.deadlines', $keep(['sku', 'store', 'courier'])) }}" class="text-xs text-ink-500 hover:text-ink-950">Hapus pencarian</a>
+                @endif
+            </div>
+        </form>
     </div>
 
     {{-- Jumlah per kelompok batas kirim --}}
