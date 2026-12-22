@@ -2,6 +2,8 @@
     use App\Models\FabricMovement;
     $canIssue = auth()->user()->can('fabrics.issue');
     $canAdjust = auth()->user()->can('fabrics.adjust');
+    $canLoss = auth()->user()->can('fabrics.loss');
+    $lossRolls = $rolls->map(fn ($row) => $row + ['room' => round($row['taken'] - (float) ($lostByRoll[$row['roll']->id] ?? 0), 2)])->filter(fn ($row) => $row['room'] > 0)->values();
     $totalHanded = (int) $handedByVariant->sum();
     $inWarehouse = (int) $cutting->batches->filter(fn ($batch) => $batch->inWarehouse() && ! $batch->closed_at)->sum(fn ($batch) => $batch->items->sum('quantity'));
 @endphp
@@ -160,6 +162,39 @@
                     </table>
                 </div>
             </x-ui.card>
+
+            {{-- Kain reject / hilang --}}
+            @if ($losses->isNotEmpty())
+                <x-ui.card title="Kain Reject / Hilang di Cutting" subtitle="Tidak mengubah stok roll (kain sudah keluar), tetapi dipisahkan dari kain terpakai dan dari perkiraan pcs." padding="p-0">
+                    <div class="overflow-x-auto">
+                        <table class="erp-table">
+                            <thead>
+                                <tr>
+                                    <th>Kode</th>
+                                    <th>Roll</th>
+                                    <th>Jenis / Alasan</th>
+                                    <th class="text-right">Jumlah</th>
+                                    <th>Oleh</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach ($losses as $loss)
+                                    <tr class="{{ $loss->isCancelled() ? 'opacity-60' : '' }}">
+                                        <td class="whitespace-nowrap text-sm">
+                                            <a href="{{ route('admin.fabric-losses.show', $loss) }}" class="font-mono font-semibold hover:underline">{{ $loss->code }}</a>
+                                            <span class="block text-[11px] text-ink-400">{{ $loss->date->format('d/m/Y') }}{{ $loss->isCancelled() ? ' · dibatalkan' : '' }}</span>
+                                        </td>
+                                        <td class="font-mono text-sm">{{ $loss->roll->code }}</td>
+                                        <td class="text-sm">{{ $loss->typeLabel() }} <span class="block text-[11px] text-ink-500">{{ $loss->reasonLabel() }}{{ $loss->note ? ' · '.$loss->note : '' }}</span></td>
+                                        <td class="text-right text-sm font-semibold tabular-nums {{ $loss->isCancelled() ? 'line-through' : 'text-rose-600' }}">{{ $loss->roll->fabric->format($loss->quantity) }}</td>
+                                        <td class="text-sm text-ink-500">{{ $loss->user?->name ?? '—' }}</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                </x-ui.card>
+            @endif
         </div>
 
         <div class="space-y-6">
@@ -235,7 +270,7 @@
                                 <label class="flex items-center gap-3">
                                     <span class="min-w-0 flex-1">
                                         <span class="block font-mono text-xs font-semibold text-ink-800">{{ $row['roll']->code }}</span>
-                                        <span class="block text-[11px] text-ink-500">diambil {{ $row['roll']->fabric->format($row['taken']) }}</span>
+                                        <span class="block text-[11px] text-ink-500">diambil {{ $row['roll']->fabric->format($row['taken']) }}{{ ($lostByRoll[$row['roll']->id] ?? 0) > 0 ? ' · reject/hilang '.$row['roll']->fabric->format($lostByRoll[$row['roll']->id]) : '' }}</span>
                                     </span>
                                     <span class="relative">
                                         <input type="number" name="returns[{{ $row['roll']->id }}]" min="0" step="0.01" inputmode="decimal"
@@ -250,6 +285,31 @@
                         </form>
                     </x-ui.card>
                 @endif
+            @endif
+
+            @if ($canLoss && $lossRolls->isNotEmpty())
+                <x-ui.card title="Catat Kain Reject / Hilang" subtitle="Kain cacat atau hilang saat dipotong. Stok roll tidak berubah karena kain sudah keluar ke cutting ini.">
+                    <form method="POST" action="{{ route('admin.fabric-losses.store') }}" enctype="multipart/form-data" class="space-y-4"
+                          x-data="{ rolls: @js($lossRolls->mapWithKeys(fn ($row) => [$row['roll']->id => ['max' => $row['room'], 'unit' => $row['roll']->fabric->unitShort()]])), roll: @js((string) old('fabric_roll_id', $lossRolls->count() === 1 ? $lossRolls->first()['roll']->id : '')) }">
+                        @csrf
+                        <input type="hidden" name="stage" value="{{ \App\Models\FabricLoss::STAGE_CUTTING }}">
+                        <input type="hidden" name="fabric_cutting_id" value="{{ $cutting->id }}">
+                        <x-ui.field label="Roll" for="loss_roll" :error="$errors->get('fabric_roll_id')" required>
+                            <select id="loss_roll" name="fabric_roll_id" x-model="roll" class="form-control h-10" required>
+                                <option value="">Pilih roll…</option>
+                                @foreach ($lossRolls as $row)
+                                    <option value="{{ $row['roll']->id }}">{{ $row['roll']->code }} · bisa dicatat {{ $row['roll']->fabric->format($row['room']) }}</option>
+                                @endforeach
+                            </select>
+                        </x-ui.field>
+                        @include('admin.fabric-losses.partials.fields', [
+                            'max' => $lossRolls->max('room'),
+                            'unit' => $lossRolls->first()['roll']->fabric->unitShort(),
+                            'suffix' => '_cut',
+                        ])
+                        <x-ui.button type="submit" variant="secondary" icon="check" class="w-full">Simpan Catatan</x-ui.button>
+                    </form>
+                </x-ui.card>
             @endif
         </div>
     </div>

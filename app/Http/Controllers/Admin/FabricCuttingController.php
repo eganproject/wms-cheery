@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\FabricCutting;
+use App\Models\FabricLoss;
 use App\Models\FabricMovement;
 use App\Models\FabricUsage;
 use App\Models\SewingBatch;
@@ -175,7 +176,11 @@ class FabricCuttingController extends Controller implements HasMiddleware
 
         $variants = $cutting->variants();
         $received = SewingBatch::receivedFor($cutting->batches->pluck('id'));
-        $used = $cutting->fabricUsed();
+        $losses = FabricLoss::query()->where('fabric_cutting_id', $cutting->id)
+            ->with(['roll.fabric', 'user:id,name'])->latest('id')->get();
+        $lostByFabric = $losses->whereNull('cancelled_at')->groupBy('fabric_id')->map(fn ($rows) => round($rows->sum('quantity'), 2));
+        // Kain yang bisa jadi barang = kain terpakai dikurangi reject/hilang.
+        $used = $cutting->fabricUsed()->map(fn (float $quantity, int $fabricId) => round($quantity - (float) ($lostByFabric[$fabricId] ?? 0), 2));
 
         // BOM per varian per kain, untuk memperkirakan berapa pcs dari kain ini.
         $bom = FabricUsage::query()
@@ -207,6 +212,9 @@ class FabricCuttingController extends Controller implements HasMiddleware
                 ];
             })->filter(fn ($row) => $row['fabric'])->values(),
             'rolls' => $this->rollsTaken($cutting),
+            'losses' => $losses,
+            'lostByRoll' => $losses->whereNull('cancelled_at')->groupBy('fabric_roll_id')->map(fn ($rows) => round($rows->sum('quantity'), 2)),
+            'lostByFabric' => $lostByFabric,
             'tailors' => Supplier::query()
                 ->where('is_tailor', true)
                 ->where('is_active', true)
@@ -365,6 +373,7 @@ class FabricCuttingController extends Controller implements HasMiddleware
         ], [], ['returns.*' => 'sisa kain']);
 
         $taken = $this->rollsTaken($fabricCutting->load(['movements.roll.fabric']))->keyBy('roll.id');
+        $lost = $stock->cuttingLosses($fabricCutting);
         $returns = collect($data['returns'] ?? [])
             ->mapWithKeys(fn ($quantity, $rollId) => [(int) $rollId => round((float) $quantity, 2)])
             ->filter(fn (float $quantity) => $quantity > 0);
@@ -376,9 +385,10 @@ class FabricCuttingController extends Controller implements HasMiddleware
                 throw ValidationException::withMessages(["returns.{$rollId}" => 'Roll ini tidak dipakai di cutting ini.']);
             }
 
-            if ($quantity > $row['taken'] + 0.001) {
+            $room = round($row['taken'] - (float) ($lost[$rollId] ?? 0), 2);
+            if ($quantity > $room + 0.001) {
                 throw ValidationException::withMessages([
-                    "returns.{$rollId}" => "Sisa kain {$row['roll']->code} maksimal {$row['roll']->fabric->format($row['taken'])} (yang diambil cutting ini).",
+                    "returns.{$rollId}" => "Sisa kain {$row['roll']->code} maksimal {$row['roll']->fabric->format($room)} (yang diambil cutting ini".($room < $row['taken'] ? ', dikurangi kain reject/hilang' : '').').',
                 ]);
             }
         }
@@ -561,8 +571,8 @@ class FabricCuttingController extends Controller implements HasMiddleware
                 ['Pemotong', 'text'], ['Jabatan', 'text'], ['Cutting Dimulai', 'sum'], ['Roll Diambil', 'sum'], ['Pcs Hasil Potong', 'sum'], ['Jenis Barang', 'number'],
             ], $report->cutters->map(fn ($row) => [$row['name'], $row['position'], $row['cuttings'], $row['rolls'], $row['pieces'], $row['products']]))
             ->sheet('Pemakaian Kain', [
-                ['Pemotong', 'text'], ['SKU Kain', 'text'], ['Nama Kain', 'text'], ['Satuan', 'text'], ['Terpakai', 'number'], ['Standar BOM', 'number'], ['Selisih', 'number'],
-            ], $report->fabrics->map(fn ($row) => [$row['cutter'], $row['fabric']->sku, $row['fabric']->displayName(), $row['fabric']->unit, $row['used'], $row['standard'], $row['difference']]))
+                ['Pemotong', 'text'], ['SKU Kain', 'text'], ['Nama Kain', 'text'], ['Satuan', 'text'], ['Terpakai', 'number'], ['Reject/Hilang', 'number'], ['Standar BOM', 'number'], ['Selisih', 'number'],
+            ], $report->fabrics->map(fn ($row) => [$row['cutter'], $row['fabric']->sku, $row['fabric']->displayName(), $row['fabric']->unit, $row['used'], $row['lost'], $row['standard'], $row['difference']]))
             ->sheet('Hasil Potong per Barang', [
                 ['Pemotong', 'text'], ['SKU Barang', 'text'], ['Nama Barang', 'text'], ['Pcs', 'sum'],
             ], $report->cutterProducts->map(fn ($row) => [$row['cutter'], $row['sku'], $row['name'], $row['pieces']]))

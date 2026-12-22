@@ -23,12 +23,24 @@ class FabricMovement extends Model
     /** Sisa kain dari cutting dikembalikan ke rollnya. */
     public const TYPE_RETURN = 'return';
 
+    /** Kain reject (cacat) dikeluarkan dari roll; lihat FabricLoss. */
+    public const TYPE_REJECT = 'reject';
+
+    /** Kain hilang dikeluarkan dari roll; lihat FabricLoss. */
+    public const TYPE_LOST = 'lost';
+
+    /** Pembatalan catatan reject/hilang: jumlahnya kembali ke roll. */
+    public const TYPE_RESTORE = 'restore';
+
     public const TYPES = [
         self::TYPE_IN => 'Kain masuk',
         self::TYPE_OUT => 'Kain keluar',
         self::TYPE_ADJUST => 'Koreksi',
         self::TYPE_CANCEL => 'Batal keluar',
         self::TYPE_RETURN => 'Kain kembali',
+        self::TYPE_REJECT => 'Kain reject',
+        self::TYPE_LOST => 'Kain hilang',
+        self::TYPE_RESTORE => 'Batal reject/hilang',
     ];
 
     protected $fillable = [
