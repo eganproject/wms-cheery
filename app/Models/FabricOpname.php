@@ -29,7 +29,8 @@ class FabricOpname extends Model
     /** Roll yang tidak dihitung saat diterapkan. */
     public const MISSING_RULES = [
         'skip' => 'Biarkan (tidak dikoreksi)',
-        'empty' => 'Anggap habis / hilang (jadi 0)',
+        'empty' => 'Anggap habis (jadi 0, dicatat sebagai koreksi)',
+        'lost' => 'Catat sebagai kain hilang (jadi 0, masuk daftar Reject & Hilang)',
     ];
 
     protected $fillable = [

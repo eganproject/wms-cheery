@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\Employee;
 use App\Models\Fabric;
 use App\Models\FabricCutting;
+use App\Models\FabricLoss;
 use App\Models\FabricMovement;
 use App\Models\FabricUsage;
 use App\Models\Product;
@@ -94,6 +95,22 @@ class CuttingReport
             }
         }
 
+        // Kain reject/hilang di cutting (tanggal ditemukan), dipisah dari kain terpakai.
+        $lostRows = FabricLoss::query()->active()
+            ->where('stage', FabricLoss::STAGE_CUTTING)
+            ->whereNotNull('fabric_cutting_id')
+            ->whereBetween('date', [$this->from->toDateString(), $this->to->toDateString().' 23:59:59'])
+            ->get(['fabric_cutting_id', 'fabric_id', 'quantity']);
+        $missingCuttings = $lostRows->pluck('fabric_cutting_id')->unique()->diff($cutterOf->keys());
+        if ($missingCuttings->isNotEmpty()) {
+            $cutterOf = $cutterOf->union(FabricCutting::query()->whereIn('id', $missingCuttings)->pluck('employee_id', 'id'));
+        }
+        $lost = [];
+        foreach ($lostRows as $row) {
+            $cutter = (int) ($cutterOf[$row->fabric_cutting_id] ?? 0);
+            $lost[$cutter][$row->fabric_id] = ($lost[$cutter][$row->fabric_id] ?? 0) + (float) $row->quantity;
+        }
+
         $productIds = collect($pieces)->flatMap(fn ($rows) => array_keys($rows))->unique();
         $products = Product::query()->whereIn('id', $productIds)->get(['id', 'sku', 'name'])->keyBy('id');
         $usages = FabricUsage::query()->whereIn('product_id', $productIds)->get(['product_id', 'fabric_id', 'quantity']);
@@ -108,9 +125,9 @@ class CuttingReport
             }
         }
 
-        $cutterIds = collect(array_keys($used))->merge(array_keys($pieces))->unique();
+        $cutterIds = collect(array_keys($used))->merge(array_keys($pieces))->merge(array_keys($lost))->unique();
         $employees = Employee::query()->whereIn('id', $cutterIds->filter())->get(['id', 'name', 'position'])->keyBy('id');
-        $fabricIds = collect($used)->merge($standard)->flatMap(fn ($rows) => array_keys($rows))->unique();
+        $fabricIds = collect($used)->merge($standard)->merge($lost)->flatMap(fn ($rows) => array_keys($rows))->unique();
         $fabrics = Fabric::query()->whereIn('id', $fabricIds)->get()->keyBy('id');
         $name = fn (int $id) => $id ? ($employees[$id]->name ?? '—') : 'Tanpa pemotong';
 
@@ -129,19 +146,22 @@ class CuttingReport
             ->values();
 
         $this->fabrics = $cutterIds
-            ->flatMap(function (int $id) use ($used, $standard, $fabrics, $name) {
-                $ids = array_unique(array_merge(array_keys($used[$id] ?? []), array_keys($standard[$id] ?? [])));
+            ->flatMap(function (int $id) use ($used, $standard, $lost, $fabrics, $name) {
+                $ids = array_unique(array_merge(array_keys($used[$id] ?? []), array_keys($standard[$id] ?? []), array_keys($lost[$id] ?? [])));
 
-                return collect($ids)->map(function ($fabricId) use ($id, $used, $standard, $fabrics, $name) {
+                return collect($ids)->map(function ($fabricId) use ($id, $used, $standard, $lost, $fabrics, $name) {
                     $actual = round($used[$id][$fabricId] ?? 0, 2);
+                    $reject = round($lost[$id][$fabricId] ?? 0, 2);
                     $bom = isset($standard[$id][$fabricId]) ? round($standard[$id][$fabricId], 2) : null;
 
                     return [
                         'cutter' => $name($id),
                         'fabric' => $fabrics[$fabricId] ?? null,
                         'used' => $actual,
+                        // Kain reject/hilang di cutting: termasuk dalam "used", tidak ikut dibandingkan dengan BOM.
+                        'lost' => $reject,
                         'standard' => $bom,
-                        'difference' => $bom === null ? null : round($actual - $bom, 2),
+                        'difference' => $bom === null ? null : round($actual - $reject - $bom, 2),
                     ];
                 })->filter(fn ($row) => $row['fabric']);
             })

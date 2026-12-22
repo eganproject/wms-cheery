@@ -137,6 +137,7 @@ class RolePermissionSeeder extends Seeder
             'fabrics.receive' => 'Mencatat kain masuk & mencetak label QR roll',
             'fabrics.issue' => 'Scan kain keluar',
             'fabrics.adjust' => 'Koreksi sisa roll (cek kain) & membatalkan kain keluar',
+            'fabrics.loss' => 'Mencatat kain reject/hilang & status klaim ke pemasok',
         ],
         'Absensi' => [
             'attendance.view' => 'Melihat absensi harian & rekap absensi',

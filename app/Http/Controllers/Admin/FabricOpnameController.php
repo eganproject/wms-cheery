@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Fabric;
+use App\Models\FabricLoss;
 use App\Models\FabricOpname;
 use App\Models\FabricOpnameLine;
 use App\Models\FabricRoll;
@@ -177,6 +178,28 @@ class FabricOpnameController extends Controller implements HasMiddleware
             $note = 'Opname '.$fabricOpname->code;
 
             foreach ($lines as $line) {
+                if ($line->counted_quantity === null && $data['missing_rule'] === 'lost') {
+                    $line->roll->refresh();
+                    if ($line->roll->quantity <= 0) {
+                        $line->forceFill(['applied_difference' => 0])->save();
+
+                        continue;
+                    }
+
+                    $loss = $stock->recordLoss($line->roll, [
+                        'type' => FabricLoss::TYPE_LOST,
+                        'stage' => FabricLoss::STAGE_OPNAME,
+                        'reason' => 'tidak_ditemukan',
+                        'all' => true,
+                        'date' => $fabricOpname->date?->toDateString() ?? now()->toDateString(),
+                        'note' => $note,
+                    ], $request->user());
+                    $line->forceFill(['applied_difference' => -$loss->quantity])->save();
+                    $changed++;
+
+                    continue;
+                }
+
                 $target = $line->counted_quantity ?? ($data['missing_rule'] === 'empty' ? 0.0 : null);
 
                 if ($target === null) {
