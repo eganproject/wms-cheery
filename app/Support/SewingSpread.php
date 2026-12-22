@@ -50,12 +50,13 @@ class SewingSpread
     ) {
     }
 
-    public static function for(?int $supplierId = null, ?string $term = null, ?DateRange $range = null, string $condition = 'semua'): self
+    public static function for(?int $supplierId = null, ?string $term = null, ?DateRange $range = null, string $condition = 'semua', ?int $productId = null): self
     {
         $term = $term !== null ? trim($term) : '';
 
         $batches = SewingBatch::query()
             ->when($supplierId, fn (Builder $query) => $query->where('supplier_id', $supplierId))
+            ->when($productId, fn (Builder $query) => $query->whereHas('items', fn (Builder $query) => $query->where('product_id', $productId)))
             ->when($range && ! $range->isAll(), fn (Builder $query) => DateRange::constrain($query, 'date', $range->from, $range->to))
             ->when($term !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
                 ->where('code', 'like', "%{$term}%")
@@ -154,6 +155,7 @@ class SewingSpread
                 'date' => \Illuminate\Support\Carbon::parse($rows->first()->date),
                 'posted' => $rows->first()->status === Inbound::STATUS_POSTED,
                 'quantity' => (int) $rows->sum('quantity'),
+                'by_product' => $rows->groupBy('product_id')->map(fn ($items) => (int) $items->sum('quantity')),
             ])->values(),
             'cut' => $sum('cut'),
             'received' => $sum('received'),

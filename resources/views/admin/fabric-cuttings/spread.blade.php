@@ -114,7 +114,7 @@
                                             <div class="flex items-center gap-2">
                                                 <x-ui.product-image :product="$row['product']" size="xs" />
                                                 <span class="min-w-0">
-                                                    <span class="block font-mono text-sm font-semibold text-ink-950">{{ $row['product']->sku }}</span>
+                                                    <a href="{{ route('admin.fabric-cuttings.spread-show', ['product' => $row['product']->id] + request()->only('supplier_id', 'from', 'to', 'range')) }}" class="block font-mono text-sm font-semibold text-ink-950 hover:underline">{{ $row['product']->sku }}</a>
                                                     <span class="block truncate text-[11px] text-ink-500">{{ $row['product']->name }} · {{ $row['batches'] }} batch</span>
                                                 </span>
                                             </div>
@@ -135,17 +135,9 @@
                                             @foreach ($places->take(2) as $place => $info)
                                                 <span class="block">{!! $placeLine($place, $info) !!}</span>
                                             @endforeach
-                                            @if ($places->count() > 2)
-                                                <details class="group">
-                                                    <summary class="cursor-pointer list-none font-medium text-sky-700 hover:underline">
-                                                        <span class="group-open:hidden">… +{{ $places->count() - 2 }} lainnya</span>
-                                                        <span class="hidden group-open:inline">Sembunyikan</span>
-                                                    </summary>
-                                                    @foreach ($places->skip(2) as $place => $info)
-                                                        <span class="block">{!! $placeLine($place, $info) !!}</span>
-                                                    @endforeach
-                                                </details>
-                                            @endif
+                                            <a href="{{ route('admin.fabric-cuttings.spread-show', ['product' => $row['product']->id] + request()->only('supplier_id', 'from', 'to', 'range')) }}" class="mt-0.5 inline-block font-medium text-sky-700 hover:underline">
+                                                {{ $places->count() > 2 ? '… +'.($places->count() - 2).' lainnya · ' : '' }}Lihat detail
+                                            </a>
                                             @if ($row['over'] || $row['pending'])
                                                 <span class="block text-amber-700">
                                                     {{ $row['over'] ? 'Lebih terima '.$fmt($row['over']).' pcs' : '' }}{{ $row['over'] && $row['pending'] ? ' · ' : '' }}{{ $row['pending'] ? 'belum disetujui '.$fmt($row['pending']).' pcs' : '' }}

@@ -45,7 +45,7 @@ class FabricCuttingController extends Controller implements HasMiddleware
     public static function middleware(): array
     {
         return [
-            new Middleware('can:fabrics.view', only: ['index', 'show', 'export', 'wipExport', 'spreadExport', 'cuttingNote', 'batchNote', 'combinedBatchNote']),
+            new Middleware('can:fabrics.view', only: ['index', 'show', 'export', 'wipExport', 'spreadExport', 'spreadShow', 'cuttingNote', 'batchNote', 'combinedBatchNote']),
             new Middleware('can:fabrics.issue', only: ['handover', 'send', 'finish', 'destroyBatch']),
             new Middleware('can:fabrics.adjust', only: ['closeBatch']),
         ];
@@ -603,6 +603,28 @@ class FabricCuttingController extends Controller implements HasMiddleware
                 $row['oldest']?->format('d/m/Y') ?? '', $row['age'] ?? '',
             ]))
             ->download('ringkasan-wip-per-barang-'.now()->format('Y-m-d').'.xlsx');
+    }
+
+    /**
+     * Detail Sebaran satu barang (SKU): semua tempat hasil potongnya tersebar
+     * dan semua batch beserta penerimaannya, tanpa dipotong seperti di list.
+     */
+    public function spreadShow(Request $request, \App\Models\Product $product): View
+    {
+        $range = $request->filled('from') || $request->filled('to') ? DateRange::fromRequest($request) : new DateRange(null, null);
+        $supplierId = $request->integer('supplier_id') ?: null;
+        $spread = SewingSpread::for($supplierId, null, $range, 'semua', $product->id);
+        $product->loadMissing('group:id,name');
+
+        return view('admin.fabric-cuttings.spread-show', [
+            'view' => 'sebaran',
+            'product' => $product,
+            'row' => $spread->products->first(fn (array $row) => $row['product']->id === $product->id),
+            'batches' => $spread->batches,
+            'range' => $range,
+            'tailors' => Supplier::query()->where('is_tailor', true)->orderBy('name')->get(['id', 'name']),
+            'summary' => $this->summary(),
+        ]);
     }
 
     /** Ekspor Sebaran Hasil Jahit (per barang, per penjahit, per batch) ke Excel. */
