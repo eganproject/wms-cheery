@@ -76,6 +76,13 @@
             </x-ui.card>
 
             <x-ui.card title="Batch" padding="p-0" subtitle="Setiap batch yang berisi barang ini, jumlah barang ini saja, dan penerimaan barang yang merujuknya.">
+                <div class="flex flex-wrap items-center gap-3 border-b border-ink-100 px-5 py-2.5 text-xs text-ink-500">
+                    <span>Diterima dibanding hasil potong:</span>
+                    <span class="indicator-pill bg-emerald-50 text-emerald-700">Pas</span>
+                    <span class="indicator-pill bg-amber-50 text-amber-700">Kurang</span>
+                    <span class="indicator-pill bg-rose-50 text-rose-700">Lebih</span>
+                    <span class="text-ink-400">Belum ada penerimaan = abu-abu</span>
+                </div>
                 <div class="overflow-x-auto">
                     <table class="erp-table">
                         <thead>
@@ -97,7 +104,18 @@
                                     $inbounds = $batchRow['inbounds']->filter(fn ($in) => ($in['by_product'][$product->id] ?? 0) > 0);
                                 @endphp
                                 @continue(! $line)
-                                <tr class="{{ $batchRow['flags'] ? 'bg-rose-50/40' : '' }}">
+                                @php
+                                    // Penanda jumlah diterima dibanding hasil potong: pas, kurang, atau lebih.
+                                    $got = $line['received'] + $line['over'];
+                                    $diff = $got - $line['cut'];
+                                    $mark = match (true) {
+                                        $diff > 0 => ['Lebih '.$fmt($diff), 'bg-rose-50 text-rose-700', 'text-rose-700', 'border-l-4 border-l-rose-400 bg-rose-50/40'],
+                                        $diff === 0 => ['Pas', 'bg-emerald-50 text-emerald-700', 'text-emerald-700', ''],
+                                        $got > 0 || $batch->closed_at => ['Kurang '.$fmt(-$diff), 'bg-amber-50 text-amber-700', 'text-amber-700', 'border-l-4 border-l-amber-400 bg-amber-50/40'],
+                                        default => [null, '', 'text-ink-400', ''],
+                                    };
+                                @endphp
+                                <tr class="{{ $mark[3] }}">
                                     <td class="align-top">
                                         <a href="{{ $batch->url() }}" class="whitespace-nowrap font-mono text-sm font-semibold text-ink-950 hover:underline">{{ $batch->code }}</a>
                                         <p class="text-[11px] text-ink-400">{{ $batch->date->format('d/m/Y') }} · {{ $batch->cutting?->code ?? 'input manual' }}</p>
@@ -111,7 +129,12 @@
                                         @endif
                                     </td>
                                     <td class="align-top text-right text-sm tabular-nums">{{ $fmt($line['cut']) }}</td>
-                                    <td class="align-top text-right text-sm tabular-nums text-emerald-700">{{ $fmt($line['received'] + $line['over']) }}</td>
+                                    <td class="align-top text-right text-sm tabular-nums">
+                                        <span class="font-semibold {{ $mark[2] }}">{{ $fmt($got) }}</span>
+                                        @if ($mark[0])
+                                            <span class="mt-1 block"><span class="indicator-pill {{ $mark[1] }}">{{ $mark[0] }}</span></span>
+                                        @endif
+                                    </td>
                                     <td class="align-top text-right text-sm font-semibold tabular-nums">
                                         @if ($line['closed_short'])
                                             <span class="text-rose-700" title="Ditutup tanpa diterima">{{ $fmt($line['closed_short']) }}</span>
