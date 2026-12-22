@@ -29,6 +29,14 @@ use Illuminate\View\View;
  */
 class PoPeriodController extends Controller implements HasMiddleware
 {
+    /** Saringan status lama PO di tabel produk. */
+    public const STATUSES = [
+        'semua' => 'Semua',
+        'belum' => 'Belum diset',
+        'sudah' => 'Sudah diset',
+        'resi' => 'Resi tanpa batas kirim',
+    ];
+
     public static function middleware(): array
     {
         return [
@@ -42,14 +50,24 @@ class PoPeriodController extends Controller implements HasMiddleware
         $planner->refresh();
 
         $search = trim((string) $request->input('search'));
-        $owners = $this->owners($search);
         $periods = ProductPoPeriod::query()->with('user:id,name')->orderBy('starts_at')->orderBy('id')->get()
             ->groupBy(fn (ProductPoPeriod $period) => $period->ownerKey());
+        $missing = $this->missingOwners();
+
+        // Saring per status lama PO supaya produk yang belum diset tidak
+        // perlu dicari satu per satu. Hitungan tiap status mengikuti
+        // pencarian yang sedang aktif.
+        $all = $this->owners($search);
+        $statuses = collect(self::STATUSES)->map(fn (string $label, string $key) => [
+            'label' => $label,
+            'count' => $all->filter(fn (array $owner) => $this->matchesStatus($owner, $key, $periods, $missing))->count(),
+        ]);
+        $status = array_key_exists((string) $request->input('status'), self::STATUSES) ? (string) $request->input('status') : 'semua';
+        $owners = $all->filter(fn (array $owner) => $this->matchesStatus($owner, $status, $periods, $missing))->values();
 
         $open = ShipmentOrder::query()->open();
 
         $now = now();
-        $missing = $this->missingOwners();
         $currentDays = fn (array $owner) => $periods->get($owner['key'], collect())
             ->filter(fn (ProductPoPeriod $period) => $period->starts_at->lte($now))->last()?->days;
 
@@ -61,6 +79,12 @@ class PoPeriodController extends Controller implements HasMiddleware
             ], ['name', 'asc'], 50),
             'periods' => $periods,
             'search' => $search,
+            'status' => $status,
+            'statuses' => $statuses,
+            // Semua kunci hasil saringan, untuk "centang semua hasil saringan"
+            // lintas halaman.
+            'filteredKeys' => $owners->pluck('key'),
+            'filteredWithPeriod' => $owners->filter(fn (array $owner) => $periods->has($owner['key']))->count(),
             'normalDays' => AppSetting::normalShipDays(),
             'missing' => $missing,
             'missingOrders' => (clone $open)->whereNull('computed_ship_by')->count(),
@@ -110,7 +134,7 @@ class PoPeriodController extends Controller implements HasMiddleware
         }
 
         return redirect()
-            ->route('admin.po-periods.index', $request->only('search'))
+            ->route('admin.po-periods.index', $request->only('search', 'status'))
             ->with('success', "Lama PO {$data['days']} hari mulai {$startsAt->translatedFormat('d M Y H:i')} disimpan untuk {$saved} produk. Batas kirim resi yang terdampak dihitung ulang.");
     }
 
@@ -119,7 +143,7 @@ class PoPeriodController extends Controller implements HasMiddleware
         $period->delete();
 
         return redirect()
-            ->route('admin.po-periods.index', $request->only('search'))
+            ->route('admin.po-periods.index', $request->only('search', 'status'))
             ->with('success', 'Periode lama PO dihapus. Batas kirim resi yang terdampak dihitung ulang.');
     }
 
@@ -152,7 +176,7 @@ class PoPeriodController extends Controller implements HasMiddleware
         ProductPoPeriod::query()->whereIn('id', $periods->pluck('id'))->delete();
 
         return redirect()
-            ->route('admin.po-periods.index', $request->only('search'))
+            ->route('admin.po-periods.index', $request->only('search', 'status'))
             ->with('success', "{$periods->count()} periode lama PO dari {$owners} produk dihapus. Batas kirim resi yang terdampak dihitung ulang.");
     }
 
@@ -165,7 +189,7 @@ class PoPeriodController extends Controller implements HasMiddleware
         AppSetting::put(AppSetting::NORMAL_SHIP_DAYS, (string) $data['normal_ship_days']);
 
         return redirect()
-            ->route('admin.po-periods.index', $request->only('search'))
+            ->route('admin.po-periods.index', $request->only('search', 'status'))
             ->with('success', "Pesanan Normal kini harus dikirim paling lambat {$data['normal_ship_days']} hari setelah dibayar.");
     }
 
@@ -240,6 +264,22 @@ class PoPeriodController extends Controller implements HasMiddleware
         return $rows->mapWithKeys(fn ($row) => [
             ($row->group_id ? 'g'.$row->group_id : 'p'.$row->product_id) => ['orders' => (int) $row->orders, 'oldest' => $row->oldest],
         ]);
+    }
+
+    /**
+     * Belum diset = belum punya periode sama sekali. Paket bundling tidak
+     * dihitung karena tanpa periode ia ikut lama PO isi paketnya.
+     *
+     * @param  array<string, mixed>  $owner
+     */
+    protected function matchesStatus(array $owner, string $status, Collection $periods, Collection $missing): bool
+    {
+        return match ($status) {
+            'belum' => ! $owner['bundle'] && ! $periods->has($owner['key']),
+            'sudah' => $periods->has($owner['key']),
+            'resi' => $missing->has($owner['key']),
+            default => true,
+        };
     }
 
     /**

@@ -343,4 +343,38 @@ class PreOrderPlanningTest extends TestCase
         ])->assertForbidden();
         $this->assertSame(1, ProductPoPeriod::count());
     }
+
+    public function test_products_can_be_filtered_by_po_status(): void
+    {
+        $nara = Product::create(['sku' => 'Nara 1', 'name' => 'Nara - 1', 'unit' => 'pcs', 'min_stock' => 0]);
+        $this->period(['product_group_id' => $this->helena->id], '2026-05-01 00:00:00', 7);
+        $this->upload([
+            ['580003', 'JX03', 'Kalea 1', '1', 'Pre-order', '01/06/2026 10:00:00', '01/06/2026 10:00:00', 'Hemat'],
+        ]);
+
+        $this->actingAs($this->admin)->get(route('admin.po-periods.index'))
+            ->assertOk()->assertSee('data-po-status', false)->assertSee('Belum diset')
+            ->assertSee('Helena')->assertSee('Kalea 1')->assertSee('Nara 1');
+
+        $this->actingAs($this->admin)->get(route('admin.po-periods.index', ['status' => 'belum']))
+            ->assertOk()->assertDontSee('value="g'.$this->helena->id.'"', false)->assertSee('Kalea 1')->assertSee('Nara 1')
+            ->assertSee('<input type="hidden" name="status" value="belum">', false);
+
+        $this->actingAs($this->admin)->get(route('admin.po-periods.index', ['status' => 'sudah']))
+            ->assertOk()->assertSee('value="g'.$this->helena->id.'"', false)->assertDontSee('Kalea 1')->assertDontSee('Nara 1');
+
+        $this->actingAs($this->admin)->get(route('admin.po-periods.index', ['status' => 'resi']))
+            ->assertOk()->assertSee('Kalea 1')->assertDontSee('Nara 1')->assertDontSee('value="g'.$this->helena->id.'"', false);
+
+        // Menyimpan dari saringan tetap kembali ke saringan yang sama.
+        $this->actingAs($this->admin)->post(route('admin.po-periods.store'), [
+            'owners' => ['p'.$this->kalea->id, 'p'.$nara->id],
+            'starts_at' => '2026-05-01 00:00',
+            'days' => 10,
+            'status' => 'belum',
+        ])->assertRedirect(route('admin.po-periods.index', ['status' => 'belum']));
+
+        $this->actingAs($this->admin)->get(route('admin.po-periods.index', ['status' => 'belum']))
+            ->assertOk()->assertSee('Semua produk sudah diset lama PO-nya');
+    }
 }

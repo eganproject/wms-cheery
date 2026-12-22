@@ -19,6 +19,9 @@
         <div class="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm" data-po-missing>
             <p class="flex items-center gap-2 font-semibold text-amber-900">
                 <x-icon name="warning" class="h-4 w-4" /> {{ number_format($missingOrders, 0, ',', '.') }} resi belum punya batas kirim
+                @if ($status !== 'resi')
+                    <a href="{{ route('admin.po-periods.index', ['status' => 'resi']) }}" class="ml-auto text-xs font-semibold text-amber-900 underline hover:no-underline">Tampilkan produknya</a>
+                @endif
             </p>
             <p class="mt-1 text-xs text-amber-800">
                 Produknya belum punya lama PO yang berlaku pada waktu bayar pesanannya (ditandai "Belum diisi" di tabel).
@@ -35,6 +38,7 @@
                     @csrf
                     @method('PUT')
                     <input type="hidden" name="search" value="{{ $search }}">
+                    <input type="hidden" name="status" value="{{ $status }}">
                     <x-ui.field label="Harus dikirim paling lambat" for="normal_ship_days" :error="$errors->get('normal_ship_days')"
                                 hint="Hari setelah dibayar. Instan dan besok sampai selalu hari yang sama.">
                         <div class="flex items-center gap-2">
@@ -78,6 +82,9 @@
         <div class="min-w-0 lg:col-span-2">
             <div class="frappe-card">
                 <form method="GET" action="{{ route('admin.po-periods.index') }}" data-auto-submit class="flex items-center gap-2 border-b border-ink-100 p-3">
+                    @if ($status !== 'semua')
+                        <input type="hidden" name="status" value="{{ $status }}">
+                    @endif
                     <div class="relative flex-1">
                         <span class="pointer-events-none absolute inset-y-0 left-0 flex w-8 items-center justify-center text-ink-500">
                             <x-icon name="search" class="h-4 w-4" />
@@ -85,20 +92,60 @@
                         <x-text-input type="search" name="search" :value="$search" placeholder="Cari produk atau SKU..." class="pl-8" />
                     </div>
                     @if ($search !== '')
-                        <x-ui.button :href="route('admin.po-periods.index')" variant="ghost" size="icon" title="Reset">
+                        <x-ui.button :href="route('admin.po-periods.index', array_filter(['status' => $status !== 'semua' ? $status : null]))" variant="ghost" size="icon" title="Hapus pencarian">
                             <x-icon name="close" class="h-4 w-4" />
                         </x-ui.button>
                     @endif
                 </form>
 
+                {{-- Saringan status lama PO, supaya produk yang belum diset langsung terkumpul. --}}
+                <nav data-po-status aria-label="Saring status lama PO"
+                     class="scrollbar-none flex gap-1 overflow-x-auto border-b border-ink-100 px-2 text-sm">
+                    @foreach ($statuses as $key => $item)
+                        @continue($key === 'resi' && $item['count'] === 0 && $status !== 'resi')
+                        @php $active = $status === $key; @endphp
+                        <a href="{{ route('admin.po-periods.index', array_filter(['search' => $search ?: null, 'status' => $key !== 'semua' ? $key : null])) }}"
+                           data-po-status-tab="{{ $key }}" @if ($active) aria-current="page" @endif
+                           @class([
+                               '-mb-px inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2',
+                               'border-brand-500 font-medium text-ink-950' => $active,
+                               'border-transparent text-ink-500 hover:text-ink-700' => ! $active,
+                           ])>
+                            {{ $item['label'] }}
+                            <span @class([
+                                'rounded-full px-1.5 text-[11px] font-semibold',
+                                'bg-amber-100 text-amber-800' => in_array($key, ['belum', 'resi'], true) && $item['count'] > 0,
+                                'bg-ink-100 text-ink-500' => ! (in_array($key, ['belum', 'resi'], true) && $item['count'] > 0),
+                            ])>{{ number_format($item['count'], 0, ',', '.') }}</span>
+                        </a>
+                    @endforeach
+                </nav>
+
                 <form method="POST" action="{{ route('admin.po-periods.store') }}" id="po-form"
                       x-data="{
                           all: false, checked: 0, withPeriod: 0, confirmDelete: false,
+                          everything: false, total: {{ $filteredKeys->count() }}, totalWithPeriod: {{ $filteredWithPeriod }},
                           sync() {
-                              this.checked = $root.querySelectorAll('[data-owner]:checked').length;
-                              this.withPeriod = $root.querySelectorAll('[data-owner][data-has-period]:checked').length;
+                              const boxes = $root.querySelectorAll('[data-owner]');
+                              const ticked = $root.querySelectorAll('[data-owner]:checked');
+                              // Pilihan lintas halaman batal begitu ada centang yang dilepas.
+                              if (this.everything && ticked.length < boxes.length) this.everything = false;
+                              this.all = boxes.length > 0 && ticked.length === boxes.length;
+                              this.checked = this.everything ? this.total : ticked.length;
+                              this.withPeriod = this.everything ? this.totalWithPeriod : $root.querySelectorAll('[data-owner][data-has-period]:checked').length;
+                          },
+                          tickPage(value) {
+                              $root.querySelectorAll('[data-owner]').forEach(el => el.checked = value);
+                              if (! value) this.everything = false;
+                              this.sync();
+                          },
+                          tickEverything(value) {
+                              this.everything = value;
+                              $root.querySelectorAll('[data-owner]').forEach(el => el.checked = value);
+                              this.sync();
                           },
                           pickSet() {
+                              this.everything = false;
                               $root.querySelectorAll('[data-owner]').forEach(el => el.checked = el.hasAttribute('data-has-period'));
                               this.sync();
                           },
@@ -106,6 +153,7 @@
                       x-init="sync()" @change="sync()">
                     @csrf
                     <input type="hidden" name="search" value="{{ $search }}">
+                    <input type="hidden" name="status" value="{{ $status }}">
                     @if ($canEdit)
                         <div class="flex flex-wrap items-center gap-2 border-b border-ink-100 px-3 py-2 text-xs" data-po-bulk>
                             <span class="text-ink-600" x-show="checked === 0">Centang produk untuk tambah periode atau hapus lama PO.</span>
@@ -114,11 +162,41 @@
                                 · <strong x-text="withPeriod"></strong> punya lama PO
                             </span>
                             <div class="ml-auto flex items-center gap-2">
-                                <x-ui.button type="button" variant="ghost" size="sm" icon="check" @click="pickSet()">Centang yang sudah diset</x-ui.button>
+                                @if ($status === 'semua')
+                                    <x-ui.button type="button" variant="ghost" size="sm" icon="check" @click="pickSet()">Centang yang sudah diset</x-ui.button>
+                                @endif
                                 <x-ui.button type="button" variant="danger-soft" size="sm" icon="trash"
                                              x-bind:disabled="withPeriod === 0" @click="confirmDelete = true">Hapus lama PO</x-ui.button>
                             </div>
                         </div>
+
+                        @if ($owners->hasPages())
+                            {{-- Satu halaman sudah dicentang: tawarkan semua hasil saringan, lintas halaman. --}}
+                            <div x-show="all" x-cloak data-po-select-all
+                                 class="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 border-b border-brand-100 bg-brand-50/60 px-3 py-2 text-xs text-ink-700">
+                                <template x-if="! everything">
+                                    <span>
+                                        Semua <strong>{{ $owners->count() }}</strong> produk di halaman ini dicentang.
+                                        <button type="button" class="font-semibold text-brand-700 hover:underline" @click="tickEverything(true)">
+                                            Centang semua {{ number_format($filteredKeys->count(), 0, ',', '.') }} produk{{ $status !== 'semua' ? ' "'.$statuses[$status]['label'].'"' : '' }}
+                                        </button>
+                                    </span>
+                                </template>
+                                <template x-if="everything">
+                                    <span>
+                                        Semua <strong>{{ number_format($filteredKeys->count(), 0, ',', '.') }}</strong> produk{{ $status !== 'semua' ? ' "'.$statuses[$status]['label'].'"' : '' }} dicentang.
+                                        <button type="button" class="font-semibold text-brand-700 hover:underline" @click="tickEverything(false)">Batalkan</button>
+                                    </span>
+                                </template>
+                            </div>
+                            <template x-if="everything">
+                                <div class="hidden">
+                                    @foreach ($filteredKeys as $key)
+                                        <input type="hidden" name="owners[]" value="{{ $key }}">
+                                    @endforeach
+                                </div>
+                            </template>
+                        @endif
 
                         {{-- Dialog konfirmasi hapus massal (gaya sama dengan x-ui.confirm-delete). --}}
                         <template x-teleport="body">
@@ -151,8 +229,8 @@
                             <thead>
                                 <tr>
                                     @if ($canEdit)
-                                        <th class="w-8"><input type="checkbox" class="rounded border-ink-300" aria-label="Pilih semua"
-                                                               @change="all = $event.target.checked; $root.querySelectorAll('[data-owner]').forEach(el => el.checked = all); sync()"></th>
+                                        <th class="w-8"><input type="checkbox" class="rounded border-ink-300" aria-label="Pilih semua di halaman ini"
+                                                               x-bind:checked="all" @change.stop="tickPage($event.target.checked)"></th>
                                     @endif
                                     <th><x-ui.sort key="name">Produk</x-ui.sort></th>
                                     <th><span class="inline-flex items-center gap-1"><x-ui.sort key="current" first="desc">Berlaku sekarang</x-ui.sort> <x-ui.hint text="Lama PO untuk pesanan yang dibayar saat ini." /></span></th>
@@ -223,7 +301,13 @@
                                 @empty
                                     <tr>
                                         <td colspan="4">
-                                            <x-ui.empty-state icon="box" title="Produk tidak ditemukan" description="Coba kata kunci lain." />
+                                            @if ($status === 'belum' && $search === '')
+                                                <x-ui.empty-state icon="check" title="Semua produk sudah diset lama PO-nya" description="Tidak ada produk yang belum punya periode lama PO." />
+                                            @elseif ($status === 'resi' && $search === '')
+                                                <x-ui.empty-state icon="check" title="Semua resi sudah punya batas kirim" description="Tidak ada produk yang membuat resi PO tanpa batas kirim." />
+                                            @else
+                                                <x-ui.empty-state icon="box" title="Produk tidak ditemukan" description="Coba kata kunci atau saringan lain." />
+                                            @endif
                                         </td>
                                     </tr>
                                 @endforelse
@@ -240,6 +324,7 @@
                             @csrf
                             @method('DELETE')
                             <input type="hidden" name="search" value="{{ $search }}">
+                    <input type="hidden" name="status" value="{{ $status }}">
                         </form>
                     @endforeach
                 @endif
