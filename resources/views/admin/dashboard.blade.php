@@ -66,6 +66,20 @@
         @endcan
     @endif
 
+    @if ($stats['rawan_variance'] > 0)
+        @can('reports.view')
+            <a href="{{ route('admin.reports.variance', ['view' => 'rawan', 'sort' => 'terbaru']) }}"
+               class="mb-4 flex items-center gap-3 rounded-lg bg-amber-50 px-4 py-3 text-amber-900 transition hover:bg-amber-100" data-rawan-variance-banner>
+                <x-icon name="warning" class="h-4 w-4 shrink-0 text-amber-600" />
+                <div class="min-w-0 flex-1">
+                    <p class="text-sm font-semibold">{{ $stats['rawan_variance'] }} barang sering selisih</p>
+                    <p class="mt-0.5 text-xs text-amber-800">Selisih {{ \App\Services\StockVarianceService::RAWAN }}× atau lebih dalam 90 hari, terakhir dalam 7 hari ini. Layak dihitung ulang.</p>
+                </div>
+                <x-icon name="chevron-right" class="h-4 w-4 shrink-0" />
+            </a>
+        @endcan
+    @endif
+
     {{-- Kartu angka --}}
     <div class="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-5 max-xl:[&>*:last-child:nth-child(odd)]:col-span-2">
         <x-ui.stat-card label="Total Unit Stok" info="Jumlah seluruh unit layak jual di gudang saat ini, dari semua barang aktif." :value="number_format($stats['stock_units'], 0, ',', '.')" icon="box" accent

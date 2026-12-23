@@ -50,6 +50,11 @@ class DashboardController extends Controller implements HasMiddleware
             'damaged_units' => (int) Product::singles()->sum('damaged_stock'),
             'late_returns' => $request->user()->can('disposals.view') ? \App\Models\DamagedDisposal::overdueCount() : 0,
             'late_return_days' => \App\Models\AppSetting::supplierReturnAlertDays(),
+            // Dihitung dari 90 hari data; disimpan sebentar supaya Beranda tetap ringan.
+            'rawan_variance' => $request->user()->can('reports.view')
+                ? \Illuminate\Support\Facades\Cache::remember('dashboard.rawan-variance.'.now()->toDateString(), now()->addMinutes(15),
+                    fn () => app(\App\Services\StockVarianceService::class)->recentRawanCount())
+                : 0,
             // Draft milik pesanan batal bukan pengiriman yang menunggu:
             // termasuk dokumen yang batal setelah serah terima, yang kembali
             // ke draft dan disimpan selamanya sebagai jejak kartu stok.

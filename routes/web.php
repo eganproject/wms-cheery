@@ -34,6 +34,7 @@ use App\Http\Controllers\Admin\StockMovementController;
 use App\Http\Controllers\Admin\StockOpnameController;
 use App\Http\Controllers\Admin\StockOpnameStationController;
 use App\Http\Controllers\Admin\StockReportController;
+use App\Http\Controllers\Admin\StockVarianceController;
 use App\Http\Controllers\Admin\SupplierController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Admin\OrderPriorityController;
@@ -133,6 +134,11 @@ Route::middleware('auth')
         Route::get('reports/stock', [StockReportController::class, 'index'])->name('reports.stock');
         Route::get('reports/restock/export', [RestockReportController::class, 'export'])->name('reports.restock.export');
         Route::get('reports/restock', [RestockReportController::class, 'index'])->name('reports.restock');
+        Route::get('reports/selisih/export', [StockVarianceController::class, 'export'])->name('reports.variance.export');
+        Route::get('reports/selisih/pdf', [StockVarianceController::class, 'pdf'])->name('reports.variance.pdf');
+        Route::post('reports/selisih/opname', [StockVarianceController::class, 'opname'])->name('reports.variance.opname');
+        Route::get('reports/selisih/{product}', [StockVarianceController::class, 'show'])->name('reports.variance.show');
+        Route::get('reports/selisih', [StockVarianceController::class, 'index'])->name('reports.variance');
 
         Route::get('inbounds/export', [InboundController::class, 'export'])->name('inbounds.export');
         Route::post('inbounds/{inbound}/submit', [InboundController::class, 'submit'])->name('inbounds.submit');

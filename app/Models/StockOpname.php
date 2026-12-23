@@ -32,6 +32,12 @@ class StockOpname extends Model
 
     public const SCOPE_LOCATION = 'location';
 
+    /**
+     * Daftar SKU pilihan, mis. dari Barang Sering Selisih. Tidak ditawarkan di
+     * formulir buka sesi karena barangnya dipilih di halaman lain.
+     */
+    public const SCOPE_SELECTION = 'selection';
+
     /** @var array<string, int>|null */
     protected ?array $summaryCache = null;
 
@@ -325,6 +331,7 @@ class StockOpname extends Model
         return match ($this->scope) {
             self::SCOPE_CATEGORY => 'Kategori '.$this->scope_value,
             self::SCOPE_LOCATION => 'Lokasi '.$this->scope_value,
+            self::SCOPE_SELECTION => $this->scope_value ?: 'SKU pilihan',
             default => 'Seluruh gudang',
         };
     }

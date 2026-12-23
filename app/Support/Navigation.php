@@ -235,6 +235,9 @@ class Navigation
                         ['label' => 'Kebutuhan Restock', 'icon' => 'restock', 'route' => 'admin.reports.restock',
                             'match' => 'admin.reports.restock', 'can' => 'reports.view',
                             'keywords' => 'restock reorder menipis pembelian'],
+                        ['label' => 'Barang Sering Selisih', 'icon' => 'warning', 'route' => 'admin.reports.variance',
+                            'match' => 'admin.reports.variance*', 'can' => 'reports.view',
+                            'keywords' => 'selisih opname hilang salah input stok hantu rawan tertukar varian akurasi stok penyusutan rak petugas'],
                     ]],
                     ['label' => 'Laporan Penjualan', 'icon' => 'trending-up', 'tabs' => [
                         // Ringkasan Bisnis punya tab isi sendiri (?tab=) di dalam halamannya.
