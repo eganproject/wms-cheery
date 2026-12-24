@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\StockOpname;
+use App\Services\ExternalShortageService;
 use App\Services\StockVarianceService;
 use App\Services\TableExport;
 use App\Support\Listing;
@@ -34,9 +35,13 @@ class StockVarianceController extends Controller implements HasMiddleware
         'tertukar' => 'Varian Tertukar',
         'rak' => 'Per Rak',
         'petugas' => 'Per Petugas',
+        'luar' => 'Kurang dari Pihak Luar',
     ];
 
-    public function __construct(protected StockVarianceService $variance) {}
+    public function __construct(
+        protected StockVarianceService $variance,
+        protected ExternalShortageService $external,
+    ) {}
 
     public static function middleware(): array
     {
@@ -51,20 +56,24 @@ class StockVarianceController extends Controller implements HasMiddleware
     {
         $filters = StockVarianceFilters::fromRequest($request);
         $tab = array_key_exists($request->string('tab')->value(), self::TABS) ? $request->string('tab')->value() : 'sku';
-        $rows = $this->variance->rows($filters);
 
         $data = [
             'filters' => $filters,
             'tab' => $tab,
-            'summary' => $this->variance->summary($filters),
-            'locations' => $this->locations(),
+            'locations' => $tab === 'luar' ? [] : $this->locations(),
         ];
+
+        // Tab pihak luar punya ringkasan sendiri; kartu selisih gudang tidak dihitung.
+        if ($tab !== 'luar') {
+            $data['summary'] = $this->variance->summary($filters);
+        }
 
         $data += match ($tab) {
             'tertukar' => ['swaps' => Listing::collection($this->variance->swaps($filters), $request, [])],
-            'rak' => ['locationRows' => Listing::collection($this->variance->byLocation($rows), $request, [])],
+            'rak' => ['locationRows' => Listing::collection($this->variance->byLocation($this->variance->rows($filters)), $request, [])],
             'petugas' => ['userRows' => Listing::collection($this->variance->byUser($filters), $request, [])],
-            default => ['rows' => Listing::collection($rows, $request, [])],
+            'luar' => $this->externalData($request, $filters),
+            default => ['rows' => Listing::collection($this->variance->rows($filters), $request, [])],
         };
 
         // Judul kolom menjadi jalan pintas ke pilihan "Urut".
@@ -125,6 +134,8 @@ class StockVarianceController extends Controller implements HasMiddleware
             $row->name, $row->recorded, $row->approved, $row->products, $row->short, $row->surplus, $row->phantom,
         ]));
 
+        $this->externalSheets($export, $this->external->report($filters->range(), $filters->search));
+
         return $export->download('barang-sering-selisih-'.now()->format('Y-m-d-Hi').'.xlsx');
     }
 
@@ -137,6 +148,7 @@ class StockVarianceController extends Controller implements HasMiddleware
             'rows' => $this->variance->rows($filters),
             'summary' => $this->variance->summary($filters),
             'swaps' => $this->variance->swaps($filters),
+            'external' => $this->external->report($filters->range(), $filters->search),
         ])->setPaper('a4', 'landscape')
             ->download('barang-sering-selisih-'.now()->format('Y-m-d-Hi').'.pdf');
     }
@@ -186,6 +198,83 @@ class StockVarianceController extends Controller implements HasMiddleware
         return redirect()
             ->route($request->user()->can('opnames.update') ? 'admin.opnames.station' : 'admin.opnames.show', $opname)
             ->with('success', "Sesi {$opname->code} dibuka dengan {$products->count()} barang yang sering selisih.");
+    }
+
+    /**
+     * Tab "Kurang dari Pihak Luar": kartu per sumber, lalu daftar bagian yang dipilih.
+     *
+     * @return array<string, mixed>
+     */
+    protected function externalData(Request $request, StockVarianceFilters $filters): array
+    {
+        $report = $this->external->report($filters->range(), $filters->search);
+        $section = array_key_exists($request->string('bagian')->value(), ExternalShortageService::SECTIONS)
+            ? $request->string('bagian')->value()
+            : 'pemasok';
+
+        $list = match ($section) {
+            'penjahit' => $report['batches'],
+            'retur' => $report['returnLines'],
+            'pengganti' => $report['replacements'],
+            'kain' => $report['fabric'],
+            default => $report['supplierLines'],
+        };
+
+        return [
+            'external' => $report,
+            'section' => $section,
+            'sectionRows' => Listing::collection($list, $request, []),
+        ];
+    }
+
+    /**
+     * Sheet "Kurang dari Pihak Luar", satu per sumber. Semua dalam unit.
+     *
+     * @param  array<string, mixed>  $report
+     */
+    protected function externalSheets(TableExport $export, array $report): void
+    {
+        $export->sheet('Kurang Pemasok', [
+            ['Tanggal', 'date'], ['Penerimaan', 'text'], ['No. Surat Jalan', 'text'], ['Pemasok', 'text'], ['SKU', 'text'], ['Nama Barang', 'text'],
+            ['Qty Surat Jalan', 'sum'], ['Qty Diterima', 'sum'], ['Kurang', 'sum'],
+        ], $report['supplierLines']->map(fn ($line) => [
+            $line->inbound->date->toDateTime(), $line->inbound->code, $line->inbound->reference, $line->supplier,
+            $line->product?->sku, $line->product?->name, $line->expected, $line->received, $line->short,
+        ]));
+
+        $export->sheet('Kurang Penjahit', [
+            ['Tanggal', 'date'], ['Batch', 'text'], ['Penjahit', 'text'], ['Status', 'text'], ['SKU', 'text'], ['Nama Barang', 'text'],
+            ['Dikirim', 'sum'], ['Diterima', 'sum'], ['Kurang (ditutup)', 'sum'], ['Masih Ditunggu', 'sum'],
+        ], $report['batches']->flatMap(fn (array $row) => $row['lines']
+            ->filter(fn (array $line) => $line['closed_short'] + $line['tailor'] > 0)
+            ->map(fn (array $line) => [
+                $row['batch']->date?->toDateTime(), $row['batch']->code, $row['batch']->supplier?->name, $row['status'],
+                $line['product']?->sku, $line['product']?->name, $line['cut'], $line['received'], $line['closed_short'], $line['tailor'],
+            ]))->values());
+
+        $export->sheet('Retur Tidak Lengkap', [
+            ['Tanggal', 'date'], ['Retur', 'text'], ['Marketplace / Pengirim', 'text'], ['No. Resi', 'text'], ['SKU', 'text'], ['Nama Barang', 'text'],
+            ['Qty di Resi', 'sum'], ['Ada di Paket', 'sum'], ['Tidak Ada', 'sum'],
+        ], $report['returnLines']->map(fn ($line) => [
+            $line->receipt->date->toDateTime(), $line->receipt->code, $line->receipt->marketplace ?: $line->receipt->sender, $line->receipt->tracking_number,
+            $line->product?->sku, $line->product?->name, $line->expected, $line->received, $line->missing,
+        ]));
+
+        $export->sheet('Pengganti Belum Datang', [
+            ['Dokumen', 'text'], ['Pemasok', 'text'], ['Status', 'text'], ['SKU', 'text'], ['Nama Barang', 'text'],
+            ['Dikembalikan', 'sum'], ['Sudah Diganti', 'sum'], ['Belum Datang', 'sum'], ['Menunggu (hari)', 'number'],
+        ], $report['replacements']->map(fn ($line) => [
+            $line->disposal->code, $line->supplier, $line->disposal->returnStatusLabel(), $line->product?->sku, $line->product?->name,
+            $line->quantity, $line->replaced, $line->outstanding, $line->days,
+        ]));
+
+        $export->sheet('Kain Reject & Hilang', [
+            ['Tanggal', 'date'], ['Catatan', 'text'], ['Kain', 'text'], ['Roll', 'text'], ['Jenis', 'text'], ['Alasan', 'text'], ['Tahap', 'text'],
+            ['Pemasok', 'text'], ['Jumlah', 'number'], ['Satuan', 'text'], ['Klaim', 'text'],
+        ], $report['fabric']->map(fn ($loss) => [
+            $loss->date->toDateTime(), $loss->code, $loss->fabric?->displayName(), $loss->roll?->code, $loss->typeLabel(), $loss->reasonLabel(), $loss->stageLabel(),
+            $loss->supplier?->name, (float) $loss->quantity, $loss->fabric?->unitShort(), $loss->claimLabel(),
+        ]));
     }
 
     /** @param  array<string, int>  $sources */

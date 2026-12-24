@@ -108,5 +108,43 @@
             </tbody>
         </table>
     @endif
+    @php($ext = $external['totals'])
+    <h2>Kurang dari pihak luar</h2>
+    <p class="muted small">Barang yang sudah kurang sejak datang dari luar gudang. Dalam unit, tanpa harga. Pengganti belum datang = keadaan saat ini.</p>
+    <table class="list">
+        <thead>
+            <tr><th>Sumber</th><th class="right">Kurang</th><th>Keterangan</th></tr>
+        </thead>
+        <tbody>
+            <tr><td>Pemasok (kurang dari surat jalan)</td><td class="right minus">{{ $num($ext['supplier']) }} pcs</td><td class="small">{{ $external['suppliers']->map(fn ($r) => $r->name.' '.$num($r->short))->implode(', ') ?: '—' }}</td></tr>
+            <tr><td>Penjahit (batch ditutup tidak lengkap)</td><td class="right minus">{{ $num($ext['tailor']) }} pcs</td><td class="small">{{ $num($ext['tailor_waiting']) }} pcs masih ditunggu · {{ $external['tailors']->filter(fn ($r) => $r->closed_short > 0)->map(fn ($r) => $r->name.' '.$num($r->closed_short))->implode(', ') ?: '—' }}</td></tr>
+            <tr><td>Retur marketplace tidak lengkap</td><td class="right minus">{{ $num($ext['return']) }} pcs</td><td class="small">{{ $num($ext['return_receipts']) }} paket retur</td></tr>
+            <tr><td>Pengganti pemasok belum datang</td><td class="right">{{ $num($ext['replacement']) }} pcs</td><td class="small">{{ $external['replacements']->pluck('disposal.code')->unique()->count() }} dokumen barang rusak</td></tr>
+            <tr><td>Kain reject &amp; hilang</td><td class="right">{{ $num($ext['fabric']) }} catatan</td><td class="small">{{ collect($ext['fabric_by_unit'])->map(fn ($q, $u) => \App\Models\Fabric::formatQuantity($q, $u))->implode(' + ') ?: '—' }}</td></tr>
+        </tbody>
+    </table>
+
+    @if ($external['supplierLines']->isNotEmpty())
+        <h2>Kiriman pemasok yang kurang</h2>
+        <table class="list">
+            <thead>
+                <tr><th>Tanggal</th><th>Penerimaan</th><th>Pemasok</th><th>SKU</th><th>Barang</th><th class="right">Surat Jalan</th><th class="right">Diterima</th><th class="right">Kurang</th></tr>
+            </thead>
+            <tbody>
+                @foreach ($external['supplierLines'] as $line)
+                    <tr>
+                        <td>{{ $line->inbound->date->translatedFormat('d M Y') }}</td>
+                        <td>{{ $line->inbound->code }}</td>
+                        <td>{{ $line->supplier }}</td>
+                        <td class="sku">{{ $line->product?->sku }}</td>
+                        <td>{{ $line->product?->name }}</td>
+                        <td class="right">{{ $num($line->expected) }}</td>
+                        <td class="right">{{ $num($line->received) }}</td>
+                        <td class="right minus">−{{ $num($line->short) }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
 </body>
 </html>

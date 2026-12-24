@@ -31,6 +31,7 @@
         'quantity' => $item->quantity,
         'damaged' => $withCondition || $withDamaged ? $item->damaged_quantity : 0,
         'missing' => $withCondition ? $item->missingQuantity() : 0,
+        'expected' => $withDamaged ? $item->expected_quantity : null,
         'actual' => $withActual ? $item->actual_quantity : 0,
         'note' => $item->note,
     ])->all()))->values();
@@ -58,6 +59,9 @@
                 @if ($withDamaged)
                     &middot; <span class="font-medium text-emerald-600" x-text="goodQuantity"></span> layak jual
                     &middot; <span class="font-medium text-red-600" x-text="damagedQuantity"></span> rusak
+                    <template x-if="shortQuantity > 0">
+                        <span>&middot; <span class="font-medium text-amber-600" x-text="shortQuantity"></span> kurang dari surat jalan</span>
+                    </template>
                 @endif
             </p>
         </div>
@@ -148,6 +152,21 @@
                                    :class="differenceOf(row) > 0 ? 'bg-emerald-50 text-emerald-700 ring-emerald-100'
                                         : (differenceOf(row) < 0 ? 'bg-red-50 text-red-700 ring-red-100' : 'bg-ink-50 text-ink-400 ring-ink-100')"
                                    x-text="differenceOf(row) > 0 ? '+' + differenceOf(row) : differenceOf(row)"></p>
+                            </div>
+                        @endif
+
+                        {{-- Jumlah yang tertulis di surat jalan pemasok (opsional) --}}
+                        @if ($withDamaged)
+                            <div class="w-full space-y-1.5 sm:w-28">
+                                <label class="flex items-center gap-1 text-xs font-medium text-ink-500">
+                                    Surat jalan
+                                    <x-ui.hint text="Jumlah yang tertulis di surat jalan pemasok. Boleh dikosongkan. Bila diisi, kekurangannya masuk laporan Kurang dari Pihak Luar." />
+                                </label>
+                                <input type="number" min="0" x-model="row.expected" :name="`items[${index}][expected_quantity]`"
+                                       placeholder="Opsional" class="form-control">
+                                <p class="text-[11px]" x-show="row.expected !== ''"
+                                   :class="shortOf(row) > 0 ? 'font-medium text-amber-600' : (surplusOf(row) > 0 ? 'text-sky-600' : 'text-emerald-600')"
+                                   x-text="shortOf(row) > 0 ? `Kurang ${shortOf(row)}` : (surplusOf(row) > 0 ? `Lebih ${surplusOf(row)}` : 'Pas')"></p>
                             </div>
                         @endif
 

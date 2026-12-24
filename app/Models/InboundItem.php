@@ -13,6 +13,7 @@ class InboundItem extends Model
         'inbound_id',
         'product_id',
         'quantity',
+        'expected_quantity',
         'damaged_quantity',
         'note',
     ];
@@ -21,6 +22,7 @@ class InboundItem extends Model
     {
         return [
             'quantity' => 'integer',
+            'expected_quantity' => 'integer',
             'damaged_quantity' => 'integer',
         ];
     }
@@ -34,6 +36,21 @@ class InboundItem extends Model
     public function goodQuantity(): int
     {
         return max(0, $this->quantity - $this->damaged_quantity);
+    }
+
+    /**
+     * Unit yang tertulis di surat jalan tetapi tidak datang. Nol bila surat
+     * jalannya tidak diisi atau kirimannya pas/lebih.
+     */
+    public function shortQuantity(): int
+    {
+        return $this->expected_quantity === null ? 0 : max(0, $this->expected_quantity - $this->quantity);
+    }
+
+    /** Unit yang datang melebihi surat jalan. */
+    public function surplusQuantity(): int
+    {
+        return $this->expected_quantity === null ? 0 : max(0, $this->quantity - $this->expected_quantity);
     }
 
     public function hasDamaged(): bool

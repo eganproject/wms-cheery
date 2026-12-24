@@ -137,6 +137,23 @@ export default function lineItems(initial = [], products = [], bucket = 'good') 
             return this.rows.filter((row) => row.product_id).reduce((total, row) => total + this.goodOf(row), 0);
         },
 
+        /** Penerimaan barang: unit di surat jalan yang tidak datang. */
+        shortOf(row) {
+            if (row.expected === '' || row.expected === null) return 0;
+
+            return Math.max(0, Number(row.expected) - Number(row.quantity || 0));
+        },
+
+        surplusOf(row) {
+            if (row.expected === '' || row.expected === null) return 0;
+
+            return Math.max(0, Number(row.quantity || 0) - Number(row.expected));
+        },
+
+        get shortQuantity() {
+            return this.rows.filter((row) => row.product_id).reduce((total, row) => total + this.shortOf(row), 0);
+        },
+
         get damagedQuantity() {
             return this.total((row) => row.damaged);
         },
@@ -172,6 +189,8 @@ function normalize(row) {
         quantity: Number(row.quantity ?? 1),
         damaged: Number(row.damaged ?? 0),
         missing: Number(row.missing ?? 0),
+        // Jumlah di surat jalan (penerimaan barang). Kosong = tidak dicatat.
+        expected: row.expected === null || row.expected === undefined || row.expected === '' ? '' : Number(row.expected),
         actual: Number(row.actual ?? 0),
         note: row.note ?? '',
     };

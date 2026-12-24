@@ -299,6 +299,10 @@ class InboundController extends Controller implements HasMiddleware
                 'product_id' => (int) $productId,
                 'quantity' => (int) $group->sum('quantity'),
                 'damaged_quantity' => (int) $group->sum('damaged_quantity'),
+                // Kosong di semua baris = surat jalan tidak dicatat (bukan nol).
+                'expected_quantity' => $group->pluck('expected_quantity')->filter(fn ($value) => $value !== null && $value !== '')->isEmpty()
+                    ? null
+                    : (int) $group->sum(fn ($line) => (int) ($line['expected_quantity'] ?? 0)),
                 'note' => $group->pluck('note')->filter()->implode(', ') ?: null,
             ])
             ->values()

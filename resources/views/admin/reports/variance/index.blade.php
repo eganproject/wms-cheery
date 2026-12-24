@@ -26,6 +26,7 @@
         </x-slot>
     </x-ui.page-header>
 
+    @if ($tab !== 'luar')
     <div class="grid grid-cols-2 gap-4 xl:grid-cols-5">
         <x-ui.stat-card label="SKU Selisih" :value="$num($summary['products'])" icon="box"
                         info="SKU yang punya minimal satu kejadian selisih pada periode ini."
@@ -53,20 +54,25 @@
         </span>
         <span class="rounded-full bg-control px-2.5 py-1 text-ink-500">Barang rusak tidak dihitung: barangnya ada, hanya pindah ke saldo rusak</span>
     </div>
+    @endif
 
     <form method="GET" action="{{ route('admin.reports.variance') }}" data-auto-submit
           class="my-5 flex flex-col gap-3 rounded-2xl border border-ink-100 bg-white p-4">
         @if ($tab !== 'sku')
             <input type="hidden" name="tab" value="{{ $tab }}">
         @endif
+        @if ($tab === 'luar' && $section !== 'pemasok')
+            <input type="hidden" name="bagian" value="{{ $section }}">
+        @endif
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
             <div class="relative flex-1">
                 <span class="pointer-events-none absolute inset-y-0 left-0 flex w-8 items-center justify-center text-ink-500">
                     <x-icon name="search" class="h-4 w-4" />
                 </span>
-                <x-text-input type="search" name="search" :value="$filters->search" placeholder="Cari SKU, nama barang, atau rak..." class="pl-8" />
+                <x-text-input type="search" name="search" :value="$filters->search" placeholder="{{ $tab === 'luar' ? 'Cari SKU, nama barang, pemasok, penjahit, atau nomor dokumen...' : 'Cari SKU, nama barang, atau rak...' }}" class="pl-8" />
             </div>
 
+            @if ($tab !== 'luar')
             <x-ui.select name="view" class="sm:w-48">
                 @foreach (\App\Support\StockVarianceFilters::VIEWS as $key => $label)
                     <option value="{{ $key }}" @selected($filters->view === $key)>{{ $label }}</option>
@@ -80,6 +86,7 @@
                     <option value="{{ $location }}" @selected($filters->location === $location)>{{ $location }}</option>
                 @endforeach
             </x-ui.select>
+            @endif
 
             @if ($tab === 'sku')
                 <x-ui.select name="sort" class="sm:w-52">

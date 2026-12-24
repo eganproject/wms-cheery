@@ -34,6 +34,9 @@
                             <tr>
                                 <th>Barang</th>
                                 <th>Catatan</th>
+                                @if ($inbound->items->contains(fn ($item) => $item->expected_quantity !== null))
+                                    <th class="text-right">Surat Jalan</th>
+                                @endif
                                 <th class="text-right">Jumlah</th>
                             </tr>
                         </thead>
@@ -48,6 +51,20 @@
                                         <div class="mt-1"><x-ui.sku :value="$item->product->sku" /></div>
                                     </td>
                                     <td class="text-sm text-ink-500">{{ $item->note ?: '—' }}</td>
+                                    @if ($inbound->items->contains(fn ($line) => $line->expected_quantity !== null))
+                                        <td class="whitespace-nowrap text-right text-sm">
+                                            @if ($item->expected_quantity !== null)
+                                                {{ number_format($item->expected_quantity, 0, ',', '.') }}
+                                                @if ($item->shortQuantity() > 0)
+                                                    <div><x-ui.badge variant="warning">Kurang {{ number_format($item->shortQuantity(), 0, ',', '.') }}</x-ui.badge></div>
+                                                @elseif ($item->surplusQuantity() > 0)
+                                                    <div><x-ui.badge variant="info">Lebih {{ number_format($item->surplusQuantity(), 0, ',', '.') }}</x-ui.badge></div>
+                                                @endif
+                                            @else
+                                                <span class="text-ink-300">—</span>
+                                            @endif
+                                        </td>
+                                    @endif
                                     <td class="text-right">
                                         <span class="text-sm font-semibold text-ink-950">{{ number_format($item->quantity, 0, ',', '.') }}</span>
                                         <span class="text-xs text-ink-400">{{ $item->product->unit }}</span>
