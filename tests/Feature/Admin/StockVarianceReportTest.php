@@ -135,6 +135,37 @@ class StockVarianceReportTest extends TestCase
         $this->assertEqualsCanonicalizing(['opname', 'hilang', 'ditemukan', 'stok_hantu'], array_keys($hat->sources));
     }
 
+    public function test_source_filter_narrows_events_and_external_sources_open_the_outside_tab(): void
+    {
+        $day = now()->subDays(10)->toDateString();
+        $this->opname($day, [[$this->hat, 10, 7], [$this->medium, 10, 9]]);
+        $this->adjustment($day, $this->large, -2, 'Barang hilang');
+        $this->adjustment($day, $this->hat, 1, 'Barang ditemukan kembali', note: StockVarianceService::EDIT_STOCK_NOTE.' — ketemu');
+
+        $service = app(StockVarianceService::class);
+        $filtered = fn (string $source) => $service->rows(new StockVarianceFilters(
+            now()->subDays(89)->startOfDay()->toImmutable(), now()->startOfDay()->toImmutable(), source: $source,
+        ));
+
+        $this->assertEqualsCanonicalizing(['TOPI-01', 'KAOS-M'], $filtered('opname')->pluck('product.sku')->all());
+        $this->assertSame(['KAOS-L'], $filtered('hilang')->pluck('product.sku')->all());
+        $this->assertSame(['TOPI-01'], $filtered('edit_stok')->pluck('product.sku')->all());
+        $this->assertSame(1, $filtered('edit_stok')->first()->events);
+
+        $this->actingAs($this->owner);
+        $this->get(route('admin.reports.variance', ['sumber' => 'hilang']))
+            ->assertOk()->assertSee('KAOS-L')->assertDontSee('TOPI-01');
+        $this->get(route('admin.reports.variance', ['sumber' => 'hilang', 'tab' => 'luar']))
+            ->assertOk()->assertSee('KAOS-L');
+        $this->get(route('admin.reports.variance', ['sumber' => 'penerimaan']))
+            ->assertOk()->assertSee('Tidak ada kiriman pemasok yang kurang')->assertDontSee('KAOS-L');
+        $this->get(route('admin.reports.variance', ['sumber' => 'retur']))
+            ->assertOk()->assertSee('Tidak ada retur yang tidak lengkap');
+        $this->get(route('admin.reports.variance', ['sumber' => 'ngawur']))
+            ->assertOk()->assertSee('TOPI-01')->assertSee('KAOS-L');
+        $this->get(route('admin.reports.variance.export', ['sumber' => 'opname']))->assertOk()->assertDownload();
+    }
+
     public function test_ratio_compares_shortage_with_units_sold(): void
     {
         $this->opname(now()->subDays(5)->toDateString(), [[$this->hat, 20, 17]]);

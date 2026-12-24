@@ -75,6 +75,18 @@ class StockVarianceService
      */
     public function events(StockVarianceFilters $filters, ?int $productId = null): Collection
     {
+        $events = $this->periodEvents($filters, $productId);
+
+        return match ($source = $filters->internalSource()) {
+            null => $events,
+            StockVarianceFilters::EDIT_STOCK => $events->where('edit_stock', true)->values(),
+            default => $events->where('source', $source)->values(),
+        };
+    }
+
+    /** Semua kejadian pada periode tanpa saringan sumber (disimpan per permintaan). */
+    protected function periodEvents(StockVarianceFilters $filters, ?int $productId = null): Collection
+    {
         $key = $filters->from->toDateString().'|'.$filters->to->toDateString().'|'.$productId;
 
         return $this->eventCache[$key] ??= $this->opnameEvents($filters, $productId)
@@ -301,7 +313,8 @@ class StockVarianceService
      */
     public function swaps(StockVarianceFilters $filters): Collection
     {
-        $events = $this->events($filters)->where('source', self::SOURCE_OPNAME)->whereNotNull('opname_id');
+        // Pasangan tertukar selalu dari opname, apa pun sumber yang dipilih.
+        $events = $this->periodEvents($filters)->where('source', self::SOURCE_OPNAME)->whereNotNull('opname_id');
 
         if ($events->isEmpty()) {
             return collect();

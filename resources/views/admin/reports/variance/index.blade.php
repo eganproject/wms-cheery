@@ -8,7 +8,7 @@
     $num = fn ($value) => number_format((int) $value, 0, ',', '.');
     $tabs = \App\Http\Controllers\Admin\StockVarianceController::TABS;
     $tabUrl = fn (string $key) => route('admin.reports.variance', array_filter(
-        ['tab' => $key === 'sku' ? null : $key] + $filters->periodQuery() + ['search' => $filters->search, 'location' => $filters->location, 'view' => $filters->view === 'semua' ? null : $filters->view],
+        ['tab' => $key === 'sku' ? null : $key] + $filters->periodQuery() + ['search' => $filters->search, 'location' => $filters->location, 'view' => $filters->view === 'semua' ? null : $filters->view, 'sumber' => $key === 'luar' ? null : $filters->internalSource()],
     ));
 @endphp
 <x-app-layout title="Barang Sering Selisih">
@@ -31,7 +31,7 @@
         <x-ui.stat-card label="SKU Selisih" :value="$num($summary['products'])" icon="box"
                         info="SKU yang punya minimal satu kejadian selisih pada periode ini."
                         :hint="$num($summary['rawan']).' Rawan (≥'.\App\Services\StockVarianceService::RAWAN.'× selisih)'"
-                        :href="route('admin.reports.variance', $filters->periodQuery() + ['view' => 'rawan'])" accent />
+                        :href="route('admin.reports.variance', $filters->periodQuery() + array_filter(['view' => 'rawan', 'sumber' => $filters->internalSource()]))" accent />
         <x-ui.stat-card label="Unit Kurang" :value="$num($summary['short'])" icon="arrow-down-left"
                         info="Total unit yang ternyata tidak ada di rak (opname kurang, barang hilang, koreksi minus)."
                         hint="Barang tidak ditemukan / dikoreksi turun" />
@@ -61,9 +61,6 @@
         @if ($tab !== 'sku')
             <input type="hidden" name="tab" value="{{ $tab }}">
         @endif
-        @if ($tab === 'luar' && $section !== 'pemasok')
-            <input type="hidden" name="bagian" value="{{ $section }}">
-        @endif
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
             <div class="relative flex-1">
                 <span class="pointer-events-none absolute inset-y-0 left-0 flex w-8 items-center justify-center text-ink-500">
@@ -71,6 +68,21 @@
                 </span>
                 <x-text-input type="search" name="search" :value="$filters->search" placeholder="{{ $tab === 'luar' ? 'Cari SKU, nama barang, pemasok, penjahit, atau nomor dokumen...' : 'Cari SKU, nama barang, atau rak...' }}" class="pl-8" />
             </div>
+
+            @php($selectedSource = $tab === 'luar' ? \App\Support\StockVarianceFilters::sourceForSection($section) : $filters->internalSource())
+            <x-ui.select name="sumber" class="sm:w-56" data-hint="Dari mana selisihnya. Sumber pihak luar (penerimaan, penjahit, retur, ...) membuka tab Kurang dari Pihak Luar.">
+                <option value="">Semua sumber</option>
+                <optgroup label="Di dalam gudang">
+                    @foreach (\App\Support\StockVarianceFilters::internalSources() as $key => $label)
+                        <option value="{{ $key }}" @selected($selectedSource === $key)>{{ $label }}</option>
+                    @endforeach
+                </optgroup>
+                <optgroup label="Dari pihak luar">
+                    @foreach (\App\Support\StockVarianceFilters::EXTERNAL_SOURCES as $key => [, $label])
+                        <option value="{{ $key }}" @selected($selectedSource === $key)>{{ $label }}</option>
+                    @endforeach
+                </optgroup>
+            </x-ui.select>
 
             @if ($tab !== 'luar')
             <x-ui.select name="view" class="sm:w-48">
@@ -102,7 +114,7 @@
 
             <div class="flex items-center gap-2">
                 <x-ui.button type="submit" variant="secondary" icon="filter" class="flex-1 sm:flex-none">Terapkan</x-ui.button>
-                @if (request()->hasAny(['search', 'view', 'location', 'sort', 'from', 'to']))
+                @if (request()->hasAny(['search', 'view', 'location', 'sort', 'from', 'to', 'sumber']))
                     <x-ui.button :href="route('admin.reports.variance', $tab === 'sku' ? [] : ['tab' => $tab])" variant="ghost" size="icon" title="Reset filter">
                         <x-icon name="refresh" class="h-4 w-4" />
                     </x-ui.button>

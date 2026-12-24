@@ -22,7 +22,7 @@
                     @foreach ($locationRows as $row)
                         <tr>
                             <td class="text-sm font-medium">
-                                <a class="hover:underline" href="{{ route('admin.reports.variance', $filters->periodQuery() + ['location' => $row->location ?? \App\Support\StockVarianceFilters::NO_LOCATION]) }}">{{ $row->location ?? 'Belum ada lokasi' }}</a>
+                                <a class="hover:underline" href="{{ route('admin.reports.variance', $filters->periodQuery() + array_filter(['location' => $row->location ?? \App\Support\StockVarianceFilters::NO_LOCATION, 'sumber' => $filters->internalSource()])) }}">{{ $row->location ?? 'Belum ada lokasi' }}</a>
                             </td>
                             <td class="text-right text-sm">{{ $num($row->products) }}</td>
                             <td class="text-right text-sm"><span class="{{ $row->rawan > 0 ? 'font-semibold text-rose-600' : 'text-ink-300' }}">{{ $num($row->rawan) }}</span></td>

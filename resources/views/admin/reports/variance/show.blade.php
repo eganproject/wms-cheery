@@ -4,9 +4,9 @@
 @endphp
 <x-app-layout :title="'Selisih '.$product->sku">
     <x-ui.page-header :title="$product->sku" icon="warning"
-                      :subtitle="$product->name.' · rak '.($product->location ?: 'belum diisi').' · '.$filters->label()">
+                      :subtitle="$product->name.' · rak '.($product->location ?: 'belum diisi').' · '.$filters->label().($filters->internalSource() ? ' · sumber: '.\App\Support\StockVarianceFilters::internalSources()[$filters->internalSource()] : '')">
         <x-slot name="actions">
-            <x-ui.button :href="route('admin.reports.variance', $filters->periodQuery())" variant="secondary" icon="arrow-left">Kembali</x-ui.button>
+            <x-ui.button :href="route('admin.reports.variance', $filters->periodQuery() + array_filter(['sumber' => $filters->internalSource()]))" variant="secondary" icon="arrow-left">Kembali</x-ui.button>
             @can('movements.view')
                 <x-ui.button :href="route('admin.movements.index', ['product_id' => $product->id] + $filters->periodQuery())" variant="secondary" icon="chart">Mutasi Stok</x-ui.button>
             @endcan

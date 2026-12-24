@@ -57,6 +57,14 @@ class StockVarianceController extends Controller implements HasMiddleware
         $filters = StockVarianceFilters::fromRequest($request);
         $tab = array_key_exists($request->string('tab')->value(), self::TABS) ? $request->string('tab')->value() : 'sku';
 
+        // Sumber pihak luar (penerimaan, penjahit, ...) ada di tab sendiri;
+        // sumber di dalam gudang tidak berlaku di tab itu.
+        if (StockVarianceFilters::externalSection($filters->source) !== null) {
+            $tab = 'luar';
+        } elseif ($filters->source !== null && $tab === 'luar') {
+            $tab = 'sku';
+        }
+
         $data = [
             'filters' => $filters,
             'tab' => $tab,
@@ -102,7 +110,8 @@ class StockVarianceController extends Controller implements HasMiddleware
         $summary = $this->variance->summary($filters);
 
         $export = TableExport::make('Barang Sering Selisih')
-            ->note('Periode '.$filters->label().' · tampilan: '.StockVarianceFilters::VIEWS[$filters->view])
+            ->note('Periode '.$filters->label().' · tampilan: '.StockVarianceFilters::VIEWS[$filters->view]
+                .($filters->internalSource() ? ' · sumber: '.StockVarianceFilters::internalSources()[$filters->internalSource()] : ''))
             ->note('Akurasi opname: '.($summary['accuracy'] !== null ? str_replace('.', ',', (string) $summary['accuracy']).'% baris cocok' : 'belum ada opname').' · Rawan = selisih '.StockVarianceService::RAWAN.'× atau lebih.');
 
         $export->sheet('Per SKU', [
@@ -208,9 +217,10 @@ class StockVarianceController extends Controller implements HasMiddleware
     protected function externalData(Request $request, StockVarianceFilters $filters): array
     {
         $report = $this->external->report($filters->range(), $filters->search);
-        $section = array_key_exists($request->string('bagian')->value(), ExternalShortageService::SECTIONS)
-            ? $request->string('bagian')->value()
-            : 'pemasok';
+        $section = StockVarianceFilters::externalSection($filters->source)
+            ?? (array_key_exists($request->string('bagian')->value(), ExternalShortageService::SECTIONS)
+                ? $request->string('bagian')->value()
+                : 'pemasok');
 
         $list = match ($section) {
             'penjahit' => $report['batches'],

@@ -52,7 +52,7 @@
                                 <div class="flex items-start gap-3">
                                     <x-ui.product-image :product="$row->product" size="sm" />
                                     <div class="min-w-0">
-                                        <a href="{{ route('admin.reports.variance.show', ['product' => $row->product] + $filters->periodQuery()) }}"
+                                        <a href="{{ route('admin.reports.variance.show', ['product' => $row->product] + $filters->periodQuery() + array_filter(['sumber' => $filters->internalSource()])) }}"
                                            class="font-mono text-sm font-semibold text-ink-950 hover:underline">{{ $row->product->sku }}</a>
                                         <p class="max-w-xs truncate text-xs text-ink-500">{{ $row->product->name }}</p>
                                         @if ($row->rawan)
