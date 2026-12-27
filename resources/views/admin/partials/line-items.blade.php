@@ -32,13 +32,18 @@
         'damaged' => $withCondition || $withDamaged ? $item->damaged_quantity : 0,
         'missing' => $withCondition ? $item->missingQuantity() : 0,
         'expected' => $withDamaged ? $item->expected_quantity : null,
+        // Asal baris (penerimaan dari banyak pemasok / batch).
+        'supplier_id' => $withDamaged ? $item->supplier_id : null,
+        'sewing_batch_id' => $withDamaged ? $item->sewing_batch_id : null,
         'actual' => $withActual ? $item->actual_quantity : 0,
         'note' => $item->note,
     ])->all()))->values();
 @endphp
 
-<div x-data="lineItems({{ Js::from($initial) }}, {{ Js::from($catalog) }}, {{ Js::from($bucket ?? 'good') }})"
+<div x-data="lineItems({{ Js::from($initial) }}, {{ Js::from($catalog) }}, {{ Js::from($bucket ?? 'good') }}, {{ Js::from($sources ?? null) }})"
      x-on:adjustment-bucket.window="bucket = $event.detail"
+     x-on:inbound-multi.window="setMulti($event.detail)"
+     x-on:inbound-add-rows.window="append($event.detail)"
      class="overflow-hidden rounded-2xl border border-ink-100 bg-white">
 
     <div class="flex flex-wrap items-center justify-between gap-3 border-b border-ink-100 px-5 py-4 sm:px-6">
@@ -101,7 +106,7 @@
                             <template x-if="isDuplicate(row)">
                                 <p class="flex items-center gap-1.5 text-[11px] font-medium text-amber-600">
                                     <x-icon name="info" class="h-3.5 w-3.5 shrink-0" />
-                                    Barang ini juga ada di baris lain — jumlahnya akan digabung.
+                                    <span x-text="multi ? 'Barang ini dengan pemasok/batch yang sama juga ada di baris lain — jumlahnya akan digabung.' : 'Barang ini juga ada di baris lain — jumlahnya akan digabung.'"></span>
                                 </p>
                             </template>
 
@@ -121,6 +126,35 @@
                                 </p>
                             </template>
                         </div>
+
+                        {{-- Asal baris: pemasok + batch WIP Jahit (mode banyak pemasok) --}}
+                        @if ($withDamaged)
+                            <template x-if="multi">
+                                <div class="w-full space-y-1.5 sm:w-56" data-line-source>
+                                    <label class="block text-xs font-medium text-ink-500">Pemasok</label>
+                                    <select data-plain x-model="row.supplier_id" x-on:change="row.sewing_batch_id = ''" :name="`items[${index}][supplier_id]`" class="form-control">
+                                        <option value="">Tanpa pemasok</option>
+                                        <template x-for="supplier in (sources?.suppliers ?? [])" :key="supplier.id">
+                                            <option :value="supplier.id" :selected="String(supplier.id) === String(row.supplier_id)" x-text="supplier.name"></option>
+                                        </template>
+                                    </select>
+                                    <template x-if="batchesOf(row).length || row.sewing_batch_id">
+                                        <select data-plain x-model="row.sewing_batch_id" :name="`items[${index}][sewing_batch_id]`" class="form-control text-xs">
+                                            <option value="">Bukan dari batch jahit</option>
+                                            <template x-for="batch in batchesOf(row)" :key="batch.id">
+                                                <option :value="batch.id" :selected="String(batch.id) === String(row.sewing_batch_id)" x-text="batch.code + ' · ' + batch.label"></option>
+                                            </template>
+                                        </select>
+                                    </template>
+                                    <template x-if="batchSisa(row) !== null">
+                                        <p class="text-[11px] text-sky-700" x-text="`Sisa di batch: ${batchSisa(row)} pcs`"></p>
+                                    </template>
+                                    <template x-if="row.sewing_batch_id && ! batchHasProduct(row)">
+                                        <p class="text-[11px] font-medium text-amber-600">Barang ini tidak ada di batch tersebut.</p>
+                                    </template>
+                                </div>
+                            </template>
+                        @endif
 
                         {{-- Jumlah --}}
                         @unless ($withActual)

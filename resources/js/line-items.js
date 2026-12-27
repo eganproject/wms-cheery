@@ -7,11 +7,15 @@
  */
 let sequence = 0;
 
-export default function lineItems(initial = [], products = [], bucket = 'good') {
+export default function lineItems(initial = [], products = [], bucket = 'good', sources = null) {
     return {
         products,
         // Saldo yang dikoreksi pada penyesuaian stok: good | damaged.
         bucket,
+        // Penerimaan barang: daftar pemasok dan batch WIP Jahit per pemasok.
+        sources,
+        // Mode banyak pemasok / batch: asal dipilih per baris.
+        multi: Boolean(sources?.multi),
         rows: initial.length ? initial.map(normalize) : [blankRow()],
 
         init() {
@@ -27,6 +31,56 @@ export default function lineItems(initial = [], products = [], bucket = 'good') 
         replace(rows) {
             this.rows = (rows ?? []).length ? rows.map(normalize) : [blankRow()];
             this.syncControls();
+        },
+
+        /** Tambahkan baris di bawah yang ada; baris kosong satu-satunya diganti. */
+        append(rows) {
+            const incoming = (rows ?? []).map(normalize);
+            if (! incoming.length) return;
+
+            const blankOnly = this.rows.length === 1 && ! this.rows[0].product_id;
+            this.rows = blankOnly ? incoming : this.rows.concat(incoming);
+            this.syncControls();
+        },
+
+        /**
+         * Pindah mode satu/banyak pemasok. Saat masuk mode banyak, baris yang
+         * belum punya asal diisi pemasok/batch yang tadi dipilih di atas.
+         */
+        setMulti(detail) {
+            this.multi = Boolean(detail?.on);
+
+            if (this.multi) {
+                this.rows.forEach((row) => {
+                    if (! row.supplier_id && detail?.supplier) {
+                        row.supplier_id = String(detail.supplier);
+                        row.sewing_batch_id = detail?.batch ? String(detail.batch) : '';
+                    }
+                });
+            }
+
+            this.syncControls();
+        },
+
+        batchesOf(row) {
+            return this.sources?.batches?.[row.supplier_id] ?? [];
+        },
+
+        batchOf(row) {
+            return this.batchesOf(row).find((batch) => String(batch.id) === String(row.sewing_batch_id)) ?? null;
+        },
+
+        /** Sisa pcs barang baris ini di batch terpilih, atau null. */
+        batchSisa(row) {
+            const line = this.batchOf(row)?.items?.find((item) => String(item.product_id) === String(row.product_id));
+
+            return line ? line.quantity : null;
+        },
+
+        batchHasProduct(row) {
+            const batch = this.batchOf(row);
+
+            return ! batch || ! row.product_id || batch.items.some((item) => String(item.product_id) === String(row.product_id));
         },
 
         add() {
@@ -78,7 +132,10 @@ export default function lineItems(initial = [], products = [], bucket = 'good') 
         isDuplicate(row) {
             if (! row.product_id) return false;
 
-            return this.rows.filter((other) => String(other.product_id) === String(row.product_id)).length > 1;
+            const same = (other) => String(other.product_id) === String(row.product_id)
+                && (! this.multi || (String(other.supplier_id) === String(row.supplier_id) && String(other.sewing_batch_id) === String(row.sewing_batch_id)));
+
+            return this.rows.filter(same).length > 1;
         },
 
         get totalQuantity() {
@@ -193,5 +250,7 @@ function normalize(row) {
         expected: row.expected === null || row.expected === undefined || row.expected === '' ? '' : Number(row.expected),
         actual: Number(row.actual ?? 0),
         note: row.note ?? '',
+        supplier_id: String(row.supplier_id ?? ''),
+        sewing_batch_id: String(row.sewing_batch_id ?? ''),
     };
 }

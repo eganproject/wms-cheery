@@ -46,18 +46,18 @@ class ExternalShortageService
             ->whereColumn('expected_quantity', '>', 'quantity')
             ->whereHas('inbound', fn (Builder $query) => $query
                 ->where('status', Inbound::STATUS_POSTED)
-                ->tap(fn (Builder $query) => DateRange::constrain($query, 'date', $range->from, $range->to))
-                ->when($search, fn (Builder $query, string $term) => $query->where(fn (Builder $query) => $query
-                    ->where('code', 'like', "%{$term}%")
-                    ->orWhere('reference', 'like', "%{$term}%")
-                    ->orWhereHas('supplier', fn (Builder $query) => $query->where('name', 'like', "%{$term}%"))
-                    ->orWhereHas('items.product', fn (Builder $query) => $query->where('sku', 'like', "%{$term}%")->orWhere('name', 'like', "%{$term}%")))))
-            ->with(['inbound:id,code,date,reference,supplier_id,sewing_batch_id', 'inbound.supplier:id,name', 'product:id,sku,name,image_path,product_group_id', 'product.group:id,name'])
+                ->tap(fn (Builder $query) => DateRange::constrain($query, 'date', $range->from, $range->to)))
+            // Pemasok dibaca per baris: satu dokumen bisa memuat beberapa pemasok.
+            ->when($search, fn (Builder $query, string $term) => $query->where(fn (Builder $query) => $query
+                ->whereHas('inbound', fn (Builder $query) => $query->where('code', 'like', "%{$term}%")->orWhere('reference', 'like', "%{$term}%"))
+                ->orWhereHas('supplier', fn (Builder $query) => $query->where('name', 'like', "%{$term}%"))
+                ->orWhereHas('product', fn (Builder $query) => $query->where('sku', 'like', "%{$term}%")->orWhere('name', 'like', "%{$term}%"))))
+            ->with(['inbound:id,code,date,reference,supplier_id,sewing_batch_id', 'supplier:id,name', 'product:id,sku,name,image_path,product_group_id', 'product.group:id,name'])
             ->get()
             ->map(fn (InboundItem $item) => (object) [
                 'inbound' => $item->inbound,
-                'supplier' => $item->inbound->supplier?->name ?? 'Tanpa pemasok',
-                'supplier_id' => $item->inbound->supplier_id,
+                'supplier' => $item->supplier?->name ?? 'Tanpa pemasok',
+                'supplier_id' => $item->supplier_id,
                 'product' => $item->product,
                 'expected' => (int) $item->expected_quantity,
                 'received' => (int) $item->quantity,

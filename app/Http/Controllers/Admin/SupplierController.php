@@ -28,7 +28,11 @@ class SupplierController extends Controller implements HasMiddleware
     public function index(Request $request): View
     {
         $suppliers = Supplier::query()
-            ->withCount('inbounds')
+            // Dokumen dihitung dari baris penerimaan: satu dokumen bisa
+            // memuat beberapa pemasok sekaligus.
+            ->addSelect(['inbounds_count' => \App\Models\InboundItem::query()
+                ->selectRaw('COUNT(DISTINCT inbound_id)')
+                ->whereColumn('inbound_items.supplier_id', 'suppliers.id')])
             ->search($request->string('search')->trim()->value())
             ->when($request->filled('status'), fn ($query) => $query->where('is_active', $request->input('status') === 'active'))
             ->orderBy('name')
@@ -62,7 +66,12 @@ class SupplierController extends Controller implements HasMiddleware
     {
         return view('admin.suppliers.show', [
             'supplier' => $supplier,
-            'inbounds' => $supplier->inbounds()->withSum('items', 'quantity')->latest('date')->latest('id')->paginate(Listing::perPage(request())),
+            // Unit hanya dari baris pemasok ini, bukan seluruh isi dokumen campuran.
+            'inbounds' => \App\Models\Inbound::query()
+                ->fromSupplier($supplier->id)
+                ->withSum(['items as items_sum_quantity' => fn ($query) => $query->where('supplier_id', $supplier->id)], 'quantity')
+                ->latest('date')->latest('id')
+                ->paginate(Listing::perPage(request())),
             'returnSummary' => request()->user()->can('disposals.view') ? $this->returnSummary($supplier) : null,
         ]);
     }
@@ -120,7 +129,7 @@ class SupplierController extends Controller implements HasMiddleware
 
     public function destroy(Supplier $supplier): RedirectResponse
     {
-        if ($supplier->inbounds()->exists()) {
+        if ($supplier->inbounds()->exists() || \App\Models\Inbound::where('supplier_id', $supplier->id)->exists()) {
             return back()->with('error', 'Pemasok sudah dipakai pada dokumen penerimaan barang. Nonaktifkan saja bila tidak dipakai lagi.');
         }
 

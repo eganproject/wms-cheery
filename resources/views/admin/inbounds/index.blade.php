@@ -82,15 +82,24 @@
                                     <p class="font-mono text-sm font-medium text-ink-950">{{ $inbound->code }}</p>
                                     <p class="text-xs text-ink-400">{{ $inbound->date->translatedFormat('d M Y') }}</p>
                                 </td>
+                                @php
+                                    $supplierNames = $inbound->supplierNames();
+                                    $lineBatches = $inbound->batchList();
+                                @endphp
                                 <td>
-                                    <p class="text-sm text-ink-800">{{ $inbound->supplier?->name ?: '—' }}</p>
+                                    <p class="text-sm text-ink-800">{{ $supplierNames->take(2)->implode(', ') ?: '—' }}@if ($supplierNames->count() > 2) <span class="text-xs text-ink-400">+{{ $supplierNames->count() - 2 }} pemasok</span>@endif</p>
                                     @if ($inbound->reference)
                                         <p class="font-mono text-[11px] text-ink-400">{{ $inbound->reference }}</p>
                                     @endif
                                 </td>
                                 <td>
-                                    @if ($inbound->sewingBatch)
-                                        <a href="{{ $inbound->sewingBatch->url() }}" class="font-mono text-sm text-brand-700 hover:underline">{{ $inbound->sewingBatch->code }}</a>
+                                    @if ($lineBatches->isNotEmpty())
+                                        @foreach ($lineBatches->take(2) as $lineBatch)
+                                            <a href="{{ $lineBatch->url() }}" class="block font-mono text-sm text-brand-700 hover:underline">{{ $lineBatch->code }}</a>
+                                        @endforeach
+                                        @if ($lineBatches->count() > 2)
+                                            <span class="text-xs text-ink-400">+{{ $lineBatches->count() - 2 }} batch</span>
+                                        @endif
                                     @else
                                         <span class="text-sm text-ink-300">—</span>
                                     @endif
@@ -148,7 +157,7 @@
                             <div class="min-w-0">
                                 <p class="font-mono text-sm font-semibold text-ink-950">{{ $inbound->code }}</p>
                                 <p class="truncate text-xs text-ink-400">
-                                    {{ $inbound->date->translatedFormat('d M Y') }} &middot; {{ $inbound->supplier?->name ?: 'tanpa pemasok' }}@if ($inbound->sewingBatch) &middot; <span class="font-mono">{{ $inbound->sewingBatch->code }}</span>@endif
+                                    {{ $inbound->date->translatedFormat('d M Y') }} &middot; {{ $inbound->supplierNames()->implode(', ') ?: 'tanpa pemasok' }}@foreach ($inbound->batchList() as $lineBatch) &middot; <span class="font-mono">{{ $lineBatch->code }}</span>@endforeach
                                 </p>
                             </div>
                             <x-ui.badge :variant="$inbound->statusVariant()">{{ $inbound->statusLabel() }}</x-ui.badge>

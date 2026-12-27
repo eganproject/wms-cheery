@@ -7,6 +7,7 @@ use App\Models\Concerns\LogsActivity;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
 
@@ -58,9 +59,45 @@ class SewingBatch extends Model
         return $this->hasMany(SewingBatchItem::class);
     }
 
-    public function inbounds(): HasMany
+    /**
+     * Penerimaan barang yang memuat batch ini. Dibaca dari baris penerimaan,
+     * karena satu dokumen bisa menerima beberapa batch sekaligus.
+     */
+    public function inbounds(): BelongsToMany
     {
-        return $this->hasMany(Inbound::class);
+        return $this->belongsToMany(Inbound::class, 'inbound_items', 'sewing_batch_id', 'inbound_id')->distinct();
+    }
+
+    public function inboundItems(): HasMany
+    {
+        return $this->hasMany(InboundItem::class);
+    }
+
+    /**
+     * Isi items_sum_quantity pada setiap penerimaan yang sudah dimuat lewat
+     * inbounds, hanya menghitung baris milik batch itu (bukan seluruh dokumen).
+     *
+     * @param  iterable<SewingBatch>  $batches
+     */
+    public static function fillReceiptQuantities(iterable $batches): void
+    {
+        $batches = collect($batches);
+        if ($batches->isEmpty()) {
+            return;
+        }
+
+        $sums = InboundItem::query()
+            ->whereIn('sewing_batch_id', $batches->pluck('id'))
+            ->selectRaw('sewing_batch_id, inbound_id, SUM(quantity) AS total')
+            ->groupBy('sewing_batch_id', 'inbound_id')
+            ->get()
+            ->mapWithKeys(fn ($row) => [$row->sewing_batch_id.':'.$row->inbound_id => (int) $row->total]);
+
+        foreach ($batches as $batch) {
+            foreach ($batch->inbounds as $inbound) {
+                $inbound->setAttribute('items_sum_quantity', $sums[$batch->id.':'.$inbound->id] ?? 0);
+            }
+        }
     }
 
     /**
@@ -83,10 +120,10 @@ class SewingBatch extends Model
     {
         return InboundItem::query()
             ->join('inbounds', 'inbounds.id', '=', 'inbound_items.inbound_id')
-            ->whereIn('inbounds.sewing_batch_id', collect($batchIds)->all())
+            ->whereIn('inbound_items.sewing_batch_id', collect($batchIds)->all())
             ->where('inbounds.status', Inbound::STATUS_POSTED)
-            ->selectRaw('inbounds.sewing_batch_id AS batch_id, inbound_items.product_id, SUM(inbound_items.quantity) AS received')
-            ->groupBy('inbounds.sewing_batch_id', 'inbound_items.product_id')
+            ->selectRaw('inbound_items.sewing_batch_id AS batch_id, inbound_items.product_id, SUM(inbound_items.quantity) AS received')
+            ->groupBy('inbound_items.sewing_batch_id', 'inbound_items.product_id')
             ->get()
             ->groupBy('batch_id')
             ->map(fn ($rows) => $rows->mapWithKeys(fn ($row) => [(int) $row->product_id => (int) $row->received]));

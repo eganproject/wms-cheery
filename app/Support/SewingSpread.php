@@ -71,9 +71,9 @@ class SewingSpread
         // Semua penerimaan yang merujuk batch ini (disetujui maupun draft), per barang.
         $receipts = $batches->isEmpty() ? collect() : InboundItem::query()
             ->join('inbounds', 'inbounds.id', '=', 'inbound_items.inbound_id')
-            ->whereIn('inbounds.sewing_batch_id', $batches->pluck('id'))
-            ->selectRaw('inbounds.sewing_batch_id AS batch_id, inbounds.id AS inbound_id, inbounds.code, inbounds.date, inbounds.status, inbound_items.product_id, SUM(inbound_items.quantity) AS quantity')
-            ->groupBy('inbounds.sewing_batch_id', 'inbounds.id', 'inbounds.code', 'inbounds.date', 'inbounds.status', 'inbound_items.product_id')
+            ->whereIn('inbound_items.sewing_batch_id', $batches->pluck('id'))
+            ->selectRaw('inbound_items.sewing_batch_id AS batch_id, inbounds.id AS inbound_id, inbounds.code, inbounds.date, inbounds.status, inbound_items.product_id, SUM(inbound_items.quantity) AS quantity')
+            ->groupBy('inbound_items.sewing_batch_id', 'inbounds.id', 'inbounds.code', 'inbounds.date', 'inbounds.status', 'inbound_items.product_id')
             ->orderBy('inbounds.date')
             ->orderBy('inbounds.id')
             ->get()

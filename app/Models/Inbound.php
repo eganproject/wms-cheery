@@ -70,6 +70,71 @@ class Inbound extends Model
         return $this->belongsTo(SewingBatch::class);
     }
 
+    /** Dokumen yang memuat barang dari pemasok ini (di baris mana pun). */
+    public function scopeFromSupplier(Builder $query, int $supplierId): Builder
+    {
+        return $query->whereHas('items', fn (Builder $items) => $items->where('supplier_id', $supplierId));
+    }
+
+    /**
+     * Baris dari lebih dari satu pemasok atau batch WIP Jahit. Butuh items.
+     */
+    public function isMixedSource(): bool
+    {
+        return $this->items
+            ->map(fn (InboundItem $item) => ($item->supplier_id ?? '-').':'.($item->sewing_batch_id ?? '-'))
+            ->unique()
+            ->count() > 1;
+    }
+
+    /**
+     * Baris dikelompokkan per asal (pemasok + batch), urut kemunculan.
+     * Butuh items.supplier dan items.sewingBatch.
+     *
+     * @return \Illuminate\Support\Collection<int, array{supplier: ?Supplier, batch: ?SewingBatch, items: \Illuminate\Support\Collection<int, InboundItem>}>
+     */
+    public function sourceGroups(): \Illuminate\Support\Collection
+    {
+        return $this->items
+            ->groupBy(fn (InboundItem $item) => ($item->supplier_id ?? '-').':'.($item->sewing_batch_id ?? '-'))
+            ->map(fn ($items) => [
+                'supplier' => $items->first()->supplier,
+                'batch' => $items->first()->sewingBatch,
+                'items' => $items->values(),
+            ])
+            ->values();
+    }
+
+    /**
+     * Nama pemasok di dokumen ini, dari baris (dokumen campuran) atau header.
+     * Butuh items.supplier bila sudah dimuat; selain itu memakai header.
+     *
+     * @return \Illuminate\Support\Collection<int, string>
+     */
+    public function supplierNames(): \Illuminate\Support\Collection
+    {
+        if ($this->relationLoaded('items') && $this->items->isNotEmpty() && $this->items->first()->relationLoaded('supplier')) {
+            return $this->items->map(fn (InboundItem $item) => $item->supplier?->name)->filter()->unique()->values();
+        }
+
+        return collect([$this->supplier?->name])->filter()->values();
+    }
+
+    /**
+     * Batch WIP Jahit di dokumen ini, dari baris (dokumen campuran) atau
+     * header. Butuh items.sewingBatch bila sudah dimuat.
+     *
+     * @return \Illuminate\Support\Collection<int, SewingBatch>
+     */
+    public function batchList(): \Illuminate\Support\Collection
+    {
+        if ($this->relationLoaded('items') && $this->items->isNotEmpty() && $this->items->first()->relationLoaded('sewingBatch')) {
+            return $this->items->pluck('sewingBatch')->filter()->unique('id')->values();
+        }
+
+        return collect([$this->sewingBatch])->filter()->values();
+    }
+
     public function isDraft(): bool
     {
         return $this->status === self::STATUS_DRAFT;
@@ -94,7 +159,12 @@ class Inbound extends Model
                     ->orWhereHas('supplier', fn (Builder $supplier) => $supplier->where('name', 'like', "%{$term}%"))
                     // Kode jahit (JHT-) atau kode cutting (CT-) dari batch penjahit.
                     ->orWhereHas('sewingBatch', fn (Builder $batch) => $batch->where('code', 'like', "%{$term}%")
-                        ->orWhereHas('cutting', fn (Builder $cutting) => $cutting->where('code', 'like', "%{$term}%")));
+                        ->orWhereHas('cutting', fn (Builder $cutting) => $cutting->where('code', 'like', "%{$term}%")))
+                    // Dokumen campuran: pemasok dan batch dicatat per baris.
+                    ->orWhereHas('items', fn (Builder $items) => $items
+                        ->whereHas('supplier', fn (Builder $supplier) => $supplier->where('name', 'like', "%{$term}%"))
+                        ->orWhereHas('sewingBatch', fn (Builder $batch) => $batch->where('code', 'like', "%{$term}%")
+                            ->orWhereHas('cutting', fn (Builder $cutting) => $cutting->where('code', 'like', "%{$term}%"))));
             });
         });
     }

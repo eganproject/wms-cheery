@@ -32,6 +32,9 @@ class StoreInboundRequest extends FormRequest
             'note' => ['nullable', 'string', 'max:1000'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
+            // Asal per baris (mode banyak pemasok / batch).
+            'items.*.supplier_id' => ['nullable', 'integer', 'exists:suppliers,id'],
+            'items.*.sewing_batch_id' => ['nullable', 'integer', 'exists:sewing_batches,id'],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:1000000'],
             'items.*.damaged_quantity' => ['nullable', 'integer', 'min:0', 'max:1000000'],
             // Jumlah di surat jalan pemasok; kosong = tidak dicatat.
@@ -53,11 +56,21 @@ class StoreInboundRequest extends FormRequest
             $this->rejectBundleLines($validator);
 
             // Batch WIP Jahit harus milik penjahit (pemasok) yang dipilih.
-            if ($this->filled('sewing_batch_id')) {
-                $batch = \App\Models\SewingBatch::find($this->integer('sewing_batch_id'));
+            $multi = $this->boolean('multi_source');
+            $batchIds = collect($this->input('items', []))->pluck('sewing_batch_id')->filter()->unique();
+            $owners = \App\Models\SewingBatch::whereIn('id', $batchIds)->pluck('supplier_id', 'id');
 
-                if ($batch && (int) $batch->supplier_id !== $this->integer('supplier_id')) {
-                    $validator->errors()->add('sewing_batch_id', 'Batch WIP Jahit ini bukan milik pemasok yang dipilih.');
+            foreach ($this->input('items', []) as $index => $item) {
+                $batchId = $item['sewing_batch_id'] ?? null;
+
+                if ($batchId && $owners->has($batchId) && (int) $owners[$batchId] !== (int) ($item['supplier_id'] ?? 0)) {
+                    $multi
+                        ? $validator->errors()->add("items.{$index}.sewing_batch_id", 'Batch WIP Jahit pada baris '.($index + 1).' bukan milik pemasok baris itu.')
+                        : $validator->errors()->add('sewing_batch_id', 'Batch WIP Jahit ini bukan milik pemasok yang dipilih.');
+
+                    if (! $multi) {
+                        break;
+                    }
                 }
             }
 
@@ -81,10 +94,42 @@ class StoreInboundRequest extends FormRequest
     {
         $items = collect($this->input('items', []))
             ->filter(fn ($item) => filled($item['product_id'] ?? null))
-            ->values()
-            ->all();
+            ->values();
 
-        $this->merge(['items' => $items]);
+        if ($this->boolean('multi_source')) {
+            /*
+                Banyak pemasok / batch: asal dicatat per baris. Baris yang
+                memilih batch tanpa pemasok memakai penjahit batch itu.
+                Header diisi hanya bila semua baris sama asalnya.
+            */
+            $owners = \App\Models\SewingBatch::whereIn('id', $items->pluck('sewing_batch_id')->filter()->unique())->pluck('supplier_id', 'id');
+
+            $items = $items->map(function ($item) use ($owners) {
+                $batchId = filled($item['sewing_batch_id'] ?? null) ? (int) $item['sewing_batch_id'] : null;
+                $supplierId = filled($item['supplier_id'] ?? null) ? (int) $item['supplier_id'] : null;
+
+                if ($batchId && ! $supplierId && $owners->has($batchId)) {
+                    $supplierId = (int) $owners[$batchId];
+                }
+
+                return ['supplier_id' => $supplierId, 'sewing_batch_id' => $batchId] + $item;
+            });
+
+            $uniform = fn (string $key) => $items->pluck($key)->unique()->count() === 1 ? $items->first()[$key] : null;
+
+            $this->merge([
+                'supplier_id' => $items->isEmpty() ? null : $uniform('supplier_id'),
+                'sewing_batch_id' => $items->isEmpty() ? null : $uniform('sewing_batch_id'),
+            ]);
+        } else {
+            // Satu pemasok / batch untuk seluruh dokumen, seperti sebelumnya.
+            $supplierId = $this->filled('supplier_id') ? $this->input('supplier_id') : null;
+            $batchId = $this->filled('sewing_batch_id') ? $this->input('sewing_batch_id') : null;
+
+            $items = $items->map(fn ($item) => ['supplier_id' => $supplierId, 'sewing_batch_id' => $batchId] + $item);
+        }
+
+        $this->merge(['items' => $items->values()->all()]);
     }
 
     /**

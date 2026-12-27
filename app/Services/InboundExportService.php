@@ -139,7 +139,7 @@ class InboundExportService
         $detailRow = self::HEADER_ROW + 1;
 
         $query
-            ->with(['supplier', 'user', 'approver', 'items.product', 'sewingBatch:id,code'])
+            ->with(['supplier', 'user', 'approver', 'items.product', 'items.supplier:id,name', 'items.sewingBatch:id,code', 'sewingBatch:id,code'])
             ->orderBy('date')
             ->orderBy('id')
             ->chunk(200, function ($inbounds) use ($documents, $details, &$stats, &$docRow, &$detailRow) {
@@ -211,7 +211,12 @@ class InboundExportService
         $stats['last_date'] = $stats['last_date'] === null ? $date : max($stats['last_date'], $date);
 
         $this->bump($stats['statuses'], $inbound->statusLabel(), $lines, $received, $damaged, $good);
-        $this->bump($stats['suppliers'], $inbound->supplier?->name ?? 'Tanpa pemasok', $lines, $received, $damaged, $good);
+        // Per pemasok dihitung dari barisnya: dokumen campuran terbagi ke
+        // masing-masing pemasok, dan dihitung satu dokumen untuk tiap pemasok.
+        foreach ($inbound->items->groupBy(fn ($item) => $item->supplier?->name ?? 'Tanpa pemasok') as $name => $items) {
+            $this->bump($stats['suppliers'], (string) $name, $items->count(), (int) $items->sum('quantity'),
+                (int) $items->sum('damaged_quantity'), (int) $items->sum(fn ($item) => $item->goodQuantity()));
+        }
         $this->bump($stats['dates'], $date, $lines, $received, $damaged, $good);
 
         foreach ($inbound->items as $item) {
@@ -495,9 +500,9 @@ class InboundExportService
             $row - self::HEADER_ROW,
             ExcelDate::PHPToExcel($inbound->date->copy()->startOfDay()),
             $inbound->code,
-            $inbound->supplier?->name ?? '-',
+            $inbound->supplierNames()->implode(', ') ?: '-',
             $inbound->reference ?: '-',
-            $inbound->sewingBatch?->code ?? '-',
+            $inbound->batchList()->pluck('code')->implode(', ') ?: '-',
             $inbound->statusLabel(),
             $inbound->items->count(),
             $received,
@@ -516,9 +521,9 @@ class InboundExportService
             $row - self::HEADER_ROW,
             ExcelDate::PHPToExcel($inbound->date->copy()->startOfDay()),
             $inbound->code,
-            $inbound->supplier?->name ?? '-',
+            $item->supplier?->name ?? '-',
             $inbound->reference ?: '-',
-            $inbound->sewingBatch?->code ?? '-',
+            $item->sewingBatch?->code ?? '-',
             $inbound->statusLabel(),
             (string) ($item->product?->sku ?? '-'),
             (string) ($item->product?->name ?? '-'),

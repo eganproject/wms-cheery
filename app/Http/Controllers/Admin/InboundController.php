@@ -48,8 +48,11 @@ class InboundController extends Controller implements HasMiddleware
             ->with([
                 'user', 'supplier', 'sewingBatch:id,code,fabric_cutting_id,supplier_id',
                 // Ringkasan "SKU (qty)" di kolom Barang.
-                'items' => fn ($query) => $query->select('id', 'inbound_id', 'product_id', 'quantity')->orderBy('id'),
+                'items' => fn ($query) => $query->select('id', 'inbound_id', 'product_id', 'supplier_id', 'sewing_batch_id', 'quantity')->orderBy('id'),
                 'items.product:id,sku',
+                // Dokumen campuran: pemasok dan batch dibaca per baris.
+                'items.supplier:id,name',
+                'items.sewingBatch:id,code,fabric_cutting_id,supplier_id',
             ])
             ->withCount('items')
             ->withSum('items', 'quantity')
@@ -145,7 +148,7 @@ class InboundController extends Controller implements HasMiddleware
 
     public function show(Inbound $inbound): View
     {
-        $inbound->load(['items.product', 'user', 'sewingBatch.cutting']);
+        $inbound->load(['items.product', 'items.supplier', 'items.sewingBatch.cutting', 'user', 'sewingBatch.cutting']);
 
         return view('admin.inbounds.show', compact('inbound'));
     }
@@ -162,11 +165,11 @@ class InboundController extends Controller implements HasMiddleware
 
         return view('admin.inbounds.edit', [
             'inbound' => $inbound->load('items.product'),
+            'sewingBatches' => $this->openSewingBatches($inbound->items->pluck('sewing_batch_id')->push($inbound->sewing_batch_id)->filter()->unique()->all()),
             'code' => $inbound->code,
             'products' => $this->products(),
             'suppliers' => $this->suppliers(),
             'openReturns' => $this->openSupplierReturns(),
-            'sewingBatches' => $this->openSewingBatches($inbound->sewing_batch_id),
         ]);
     }
 
@@ -286,7 +289,8 @@ class InboundController extends Controller implements HasMiddleware
     }
 
     /**
-     * Gabungkan baris dengan barang yang sama agar tidak dobel.
+     * Gabungkan baris dengan barang dan asal (pemasok + batch) yang sama agar
+     * tidak dobel. Barang sama dari pemasok/batch berbeda tetap terpisah.
      *
      * @param  array<int, array<string, mixed>>  $lines
      * @return array<int, array<string, mixed>>
@@ -294,9 +298,11 @@ class InboundController extends Controller implements HasMiddleware
     protected function mergeLines(array $lines): array
     {
         return collect($lines)
-            ->groupBy('product_id')
-            ->map(fn ($group, $productId) => [
-                'product_id' => (int) $productId,
+            ->groupBy(fn ($line) => $line['product_id'].':'.($line['supplier_id'] ?? '-').':'.($line['sewing_batch_id'] ?? '-'))
+            ->map(fn ($group) => [
+                'product_id' => (int) $group->first()['product_id'],
+                'supplier_id' => $group->first()['supplier_id'] ?? null,
+                'sewing_batch_id' => $group->first()['sewing_batch_id'] ?? null,
                 'quantity' => (int) $group->sum('quantity'),
                 'damaged_quantity' => (int) $group->sum('damaged_quantity'),
                 // Kosong di semua baris = surat jalan tidak dicatat (bukan nol).
@@ -351,10 +357,10 @@ class InboundController extends Controller implements HasMiddleware
      *
      * @return array<int, array<int, array<string, mixed>>>
      */
-    protected function openSewingBatches(?int $include = null): array
+    protected function openSewingBatches(array $include = []): array
     {
         $batches = \App\Models\SewingBatch::query()
-            ->where(fn ($query) => $query->where(fn ($query) => $query->notClosed()->atTailor())->when($include, fn ($query) => $query->orWhere('id', $include)))
+            ->where(fn ($query) => $query->where(fn ($query) => $query->notClosed()->atTailor())->when($include, fn ($query) => $query->orWhereIn('id', $include)))
             ->with(['items.product.group', 'cutting.group', 'cutting.product'])
             ->oldest('date')
             ->oldest('id')
@@ -365,7 +371,7 @@ class InboundController extends Controller implements HasMiddleware
         return $batches
             ->map(function ($batch) use ($received, $include) {
                 $left = $batch->outstanding($received->get($batch->id, collect()));
-                if ($left->isEmpty() && $batch->id !== $include) {
+                if ($left->isEmpty() && ! in_array($batch->id, $include)) {
                     return null;
                 }
 
@@ -377,6 +383,7 @@ class InboundController extends Controller implements HasMiddleware
 
                 return [
                     'id' => $batch->id,
+                    'code' => $batch->code,
                     'supplier_id' => $batch->supplier_id,
                     'label' => collect([$sentAt, "{$left->sum()} pcs", $skuText, $batch->productName()])->filter()->implode(' · '),
                     'sent_at' => $sentAt,

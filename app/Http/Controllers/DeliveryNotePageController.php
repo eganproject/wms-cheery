@@ -30,9 +30,12 @@ class DeliveryNotePageController extends Controller
                 ->orderBy('id'),
             'batches' => fn ($query) => $query->with([
                 'supplier:id,name', 'items:id,sewing_batch_id,product_id,quantity',
-                'inbounds' => fn ($query) => $query->withSum('items', 'quantity')->orderBy('id'),
+                'inbounds' => fn ($query) => $query->orderBy('inbounds.id'),
             ])->orderBy('id'),
         ]);
+
+        // Pcs per penerimaan dihitung dari baris milik batch itu saja.
+        SewingBatch::fillReceiptQuantities($fabricCutting->batches);
 
         $rolls = $fabricCutting->deliveryRolls();
 
@@ -55,8 +58,10 @@ class DeliveryNotePageController extends Controller
                 ->with(self::MOVEMENT_RELATIONS)
                 ->orderBy('moved_at')
                 ->orderBy('id'),
-            'inbounds' => fn ($query) => $query->withSum('items', 'quantity')->orderBy('id'),
+            'inbounds' => fn ($query) => $query->orderBy('inbounds.id'),
         ]);
+
+        SewingBatch::fillReceiptQuantities([$sewingBatch]);
 
         $received = $sewingBatch->receivedByProduct();
 
