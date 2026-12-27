@@ -1,9 +1,41 @@
 @php
     $inbound = $inbound ?? null;
     $isEdit = (bool) $inbound;
+    // Dokumen campuran dibuka langsung di mode banyak pemasok / batch.
+    $multi = (bool) old('multi_source', $inbound?->isMixedSource() ?? false);
+    $supplierNames = $suppliers->mapWithKeys(fn ($supplier) => [$supplier->id => $supplier->name]);
+    $batchChoices = collect($sewingBatches ?? [])->flatMap(fn ($rows, $supplierId) => collect($rows)->map(fn ($batch) => $batch + [
+        'supplier_name' => $supplierNames[$supplierId] ?? '—',
+    ]))->values();
+    $sources = [
+        'multi' => $multi,
+        'suppliers' => $suppliers->map(fn ($supplier) => ['id' => $supplier->id, 'name' => $supplier->name])->values(),
+        'batches' => (object) ($sewingBatches ?? []),
+    ];
 @endphp
 
 <form method="POST" action="{{ $isEdit ? route('admin.inbounds.update', $inbound) : route('admin.inbounds.store') }}"
+      x-data="{
+          multi: @js($multi),
+          batchChoices: @js($batchChoices),
+          pick: '',
+          toggle(on) {
+              this.multi = on;
+              window.dispatchEvent(new CustomEvent('inbound-multi', { detail: {
+                  on,
+                  supplier: document.getElementById('supplier_id')?.value ?? '',
+                  batch: document.getElementById('sewing_batch_id')?.value ?? '',
+              } }));
+          },
+          addBatch() {
+              const batch = this.batchChoices.find((item) => String(item.id) === String(this.pick));
+              if (! batch) return;
+              window.dispatchEvent(new CustomEvent('inbound-add-rows', { detail: batch.items.map((item) => ({
+                  product_id: item.product_id, quantity: item.quantity, supplier_id: batch.supplier_id, sewing_batch_id: batch.id,
+              })) }));
+              this.pick = '';
+          },
+      }"
       class="space-y-6">
     @csrf
     @if ($isEdit)
@@ -12,6 +44,15 @@
 
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <x-ui.card class="lg:col-span-2" title="Informasi Dokumen" subtitle="Data penerimaan barang dari pemasok.">
+            {{-- Satu pemasok (seperti biasa) atau banyak pemasok / batch WIP Jahit sekaligus. --}}
+            <input type="hidden" name="multi_source" :value="multi ? 1 : 0" value="{{ $multi ? 1 : 0 }}">
+            <div class="mb-5 inline-flex rounded-xl bg-ink-50 p-1 text-xs font-medium ring-1 ring-inset ring-ink-100" data-source-mode>
+                <button type="button" x-on:click="toggle(false)" class="rounded-lg px-3 py-1.5 transition"
+                        :class="! multi ? 'bg-white text-ink-950 shadow-sm' : 'text-ink-500 hover:text-ink-800'">Satu pemasok</button>
+                <button type="button" x-on:click="toggle(true)" class="rounded-lg px-3 py-1.5 transition"
+                        :class="multi ? 'bg-white text-ink-950 shadow-sm' : 'text-ink-500 hover:text-ink-800'">Banyak pemasok / batch WIP</button>
+            </div>
+
             <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
                 <x-ui.field label="Nomor Dokumen" hint="Dibuat otomatis oleh sistem.">
                     <x-text-input type="text" :value="$code" class="font-mono" disabled />
@@ -36,6 +77,7 @@
                         },
                      }"
                      x-on:change="if ($event.target.name === 'supplier_id') { supplier = $event.target.value; if (! (batches[supplier] ?? []).some((item) => String(item.id) === String(batch))) batch = '' }"
+                     x-show="! multi"
                      class="space-y-2">
                 <x-ui.field label="Pemasok" info="Pemasok asal barang. Boleh dikosongkan untuk penerimaan non-pembelian." for="supplier_id" :error="$errors->get('supplier_id')">
                     <x-ui.select id="supplier_id" name="supplier_id" data-placeholder="Pilih pemasok…">
@@ -102,6 +144,26 @@
                 </template>
                 </div>
 
+                {{-- Mode banyak pemasok: pemasok & batch dipilih per baris di bawah. --}}
+                <div x-show="multi" x-cloak class="space-y-2 rounded-lg bg-sky-50 px-3 py-2.5 text-xs text-sky-900 ring-1 ring-inset ring-sky-200" data-multi-source>
+                    <p class="font-semibold">Pemasok dan batch WIP Jahit dipilih di setiap baris barang.</p>
+                    @if ($batchChoices->isNotEmpty())
+                        <label for="batch_pick" class="block">Tambah baris dari batch WIP Jahit (sisa per varian):</label>
+                        <div class="flex gap-2">
+                            <select id="batch_pick" data-plain x-model="pick" class="form-control h-9 flex-1 bg-white text-xs">
+                                <option value="">Pilih batch…</option>
+                                @foreach ($batchChoices as $choice)
+                                    <option value="{{ $choice['id'] }}">{{ $choice['supplier_name'] }} — {{ $choice['code'] }} · {{ $choice['label'] }}</option>
+                                @endforeach
+                            </select>
+                            <button type="button" x-on:click="addBatch()" :disabled="! pick"
+                                    class="rounded-lg bg-white px-3 font-medium text-sky-900 ring-1 ring-inset ring-sky-300 hover:bg-sky-100 disabled:opacity-50">Tambah</button>
+                        </div>
+                        <p>Ulangi untuk batch lain. Ubah qty sesuai yang datang; setiap batch berkurang setelah penerimaan disetujui.</p>
+                    @endif
+                    <x-input-error :messages="collect($errors->get('items.*.sewing_batch_id'))->flatten()->all()" />
+                </div>
+
                 <x-ui.field label="Nomor Referensi" info="Nomor surat jalan atau faktur dari pemasok, supaya dokumen mudah dicocokkan." for="reference" :error="$errors->get('reference')"
                             hint="Nomor surat jalan / faktur pemasok.">
                     <x-text-input id="reference" name="reference" type="text" :value="old('reference', $inbound?->reference)"
@@ -142,5 +204,6 @@
         'products' => $products,
         'items' => $inbound?->items,
         'mode' => 'inbound',
+        'sources' => $sources,
     ])
 </form>

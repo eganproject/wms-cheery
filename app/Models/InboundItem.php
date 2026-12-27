@@ -12,11 +12,33 @@ class InboundItem extends Model
     protected $fillable = [
         'inbound_id',
         'product_id',
+        // Asal baris ini. Satu dokumen bisa berisi beberapa pemasok/batch.
+        'supplier_id',
+        'sewing_batch_id',
         'quantity',
         'expected_quantity',
         'damaged_quantity',
         'note',
     ];
+
+    /**
+     * Baris tanpa asal mewarisi pemasok/batch dari header dokumennya. Header
+     * hanya terisi bila semua baris sama asalnya, jadi pewarisan ini selalu
+     * benar, dan baris yang dibuat dengan cara lama tetap tercatat asalnya.
+     */
+    protected static function booted(): void
+    {
+        static::creating(function (InboundItem $item) {
+            if ($item->supplier_id !== null && $item->sewing_batch_id !== null) {
+                return;
+            }
+
+            $header = Inbound::query()->select('id', 'supplier_id', 'sewing_batch_id')->find($item->inbound_id);
+
+            $item->supplier_id ??= $header?->supplier_id;
+            $item->sewing_batch_id ??= $header?->sewing_batch_id;
+        });
+    }
 
     protected function casts(): array
     {
@@ -66,5 +88,16 @@ class InboundItem extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    public function supplier(): BelongsTo
+    {
+        return $this->belongsTo(Supplier::class);
+    }
+
+    /** Batch WIP Jahit yang dikurangi oleh baris ini (opsional). */
+    public function sewingBatch(): BelongsTo
+    {
+        return $this->belongsTo(SewingBatch::class);
     }
 }

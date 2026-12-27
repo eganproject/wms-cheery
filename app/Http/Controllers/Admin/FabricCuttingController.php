@@ -171,7 +171,7 @@ class FabricCuttingController extends Controller implements HasMiddleware
         $cutting = $fabricCutting->load([
             'product.group', 'group', 'employee', 'user',
             'movements' => fn ($query) => $query->with(['roll.fabric', 'user:id,name', 'product:id,sku,name'])->orderBy('moved_at')->orderBy('id'),
-            'batches' => fn ($query) => $query->with(['supplier:id,name', 'user:id,name', 'items.product:id,sku,name', 'inbounds:id,code,status,sewing_batch_id'])->orderBy('id'),
+            'batches' => fn ($query) => $query->with(['supplier:id,name', 'user:id,name', 'items.product:id,sku,name', 'inbounds:inbounds.id,inbounds.code,inbounds.status'])->orderBy('id'),
         ]);
 
         $variants = $cutting->variants();

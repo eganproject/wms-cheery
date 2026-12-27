@@ -32,9 +32,13 @@ class Supplier extends Model
         ];
     }
 
-    public function inbounds(): HasMany
+    /**
+     * Penerimaan barang yang memuat pemasok ini. Dibaca dari baris
+     * penerimaan, karena satu dokumen bisa menerima dari beberapa pemasok.
+     */
+    public function inbounds(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
     {
-        return $this->hasMany(Inbound::class);
+        return $this->belongsToMany(Inbound::class, 'inbound_items', 'supplier_id', 'inbound_id')->distinct();
     }
 
     /** Dokumen barang rusak, termasuk retur ke pemasok yang masih ditunggu. */

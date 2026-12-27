@@ -1,5 +1,13 @@
+@php
+    $supplierNames = $inbound->supplierNames();
+    $lineBatches = $inbound->batchList();
+    $mixed = $inbound->isMixedSource();
+    $withExpected = $inbound->items->contains(fn ($item) => $item->expected_quantity !== null);
+    // Dokumen campuran ditampilkan per asal; dokumen biasa satu kelompok tanpa judul.
+    $groups = $mixed ? $inbound->sourceGroups() : collect([['supplier' => null, 'batch' => null, 'items' => $inbound->items]]);
+@endphp
 <x-app-layout title="Detail Penerimaan Barang">
-    <x-ui.page-header :title="$inbound->code" :status="$inbound->statusLabel()" :status-variant="$inbound->statusVariant()" :subtitle="$inbound->date->translatedFormat('d F Y').' · '.($inbound->supplier?->name ?: 'Tanpa pemasok')"
+    <x-ui.page-header :title="$inbound->code" :status="$inbound->statusLabel()" :status-variant="$inbound->statusVariant()" :subtitle="$inbound->date->translatedFormat('d F Y').' · '.($supplierNames->implode(', ') ?: 'Tanpa pemasok')"
                       :back="route('admin.inbounds.index')">
         <x-slot name="actions">
             @if ($inbound->isEditable())
@@ -34,14 +42,31 @@
                             <tr>
                                 <th>Barang</th>
                                 <th>Catatan</th>
-                                @if ($inbound->items->contains(fn ($item) => $item->expected_quantity !== null))
+                                @if ($withExpected)
                                     <th class="text-right">Surat Jalan</th>
                                 @endif
                                 <th class="text-right">Jumlah</th>
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach ($inbound->items as $item)
+                            @foreach ($groups as $group)
+                            @if ($mixed)
+                                <tr class="bg-ink-50/70" data-source-group>
+                                    <td colspan="{{ $withExpected ? 4 : 3 }}" class="text-xs">
+                                        <span class="font-semibold text-ink-950">{{ $group['supplier']?->name ?? 'Tanpa pemasok' }}</span>
+                                        @if ($group['batch'])
+                                            &middot; Batch WIP Jahit
+                                            @can('fabrics.view')
+                                                <a href="{{ $group['batch']->url() }}" class="font-mono underline underline-offset-2">{{ $group['batch']->code }}</a>
+                                            @else
+                                                <span class="font-mono">{{ $group['batch']->code }}</span>
+                                            @endcan
+                                        @endif
+                                        <span class="text-ink-400">&middot; {{ number_format((int) $group['items']->sum('quantity'), 0, ',', '.') }} unit</span>
+                                    </td>
+                                </tr>
+                            @endif
+                            @foreach ($group['items'] as $item)
                                 <tr>
                                     <td>
                                         <a href="{{ route('admin.products.show', $item->product) }}"
@@ -51,7 +76,7 @@
                                         <div class="mt-1"><x-ui.sku :value="$item->product->sku" /></div>
                                     </td>
                                     <td class="text-sm text-ink-500">{{ $item->note ?: '—' }}</td>
-                                    @if ($inbound->items->contains(fn ($line) => $line->expected_quantity !== null))
+                                    @if ($withExpected)
                                         <td class="whitespace-nowrap text-right text-sm">
                                             @if ($item->expected_quantity !== null)
                                                 {{ number_format($item->expected_quantity, 0, ',', '.') }}
@@ -70,6 +95,7 @@
                                         <span class="text-xs text-ink-400">{{ $item->product->unit }}</span>
                                     </td>
                                 </tr>
+                            @endforeach
                             @endforeach
                         </tbody>
                     </table>
@@ -90,17 +116,19 @@
                 <dl class="space-y-3 text-sm">
                     <div class="flex items-center justify-between gap-3">
                         <dt class="text-ink-500">Pemasok</dt>
-                        <dd class="text-right font-medium text-ink-950">{{ $inbound->supplier?->name ?? '—' }}</dd>
+                        <dd class="text-right font-medium text-ink-950">{{ $supplierNames->implode(', ') ?: '—' }}</dd>
                     </div>
-                    @if ($inbound->sewingBatch)
-                        <div class="flex items-center justify-between gap-3">
+                    @if ($lineBatches->isNotEmpty())
+                        <div class="flex items-start justify-between gap-3">
                             <dt class="text-ink-500">Batch WIP Jahit</dt>
                             <dd class="text-right font-medium text-ink-950">
-                                @can('fabrics.view')
-                                    <a href="{{ $inbound->sewingBatch->url() }}" class="font-mono underline underline-offset-2">{{ $inbound->sewingBatch->code }}</a>
-                                @else
-                                    <span class="font-mono">{{ $inbound->sewingBatch->code }}</span>
-                                @endcan
+                                @foreach ($lineBatches as $lineBatch)
+                                    @can('fabrics.view')
+                                        <a href="{{ $lineBatch->url() }}" class="block font-mono underline underline-offset-2">{{ $lineBatch->code }}</a>
+                                    @else
+                                        <span class="block font-mono">{{ $lineBatch->code }}</span>
+                                    @endcan
+                                @endforeach
                             </dd>
                         </div>
                     @endif
