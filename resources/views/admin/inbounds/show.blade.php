@@ -41,7 +41,7 @@
                         <thead>
                             <tr>
                                 <th>Barang</th>
-                                <th>Catatan</th>
+                                <th class="hidden sm:table-cell">Catatan</th>
                                 @if ($withExpected)
                                     <th class="text-right">Surat Jalan</th>
                                 @endif
@@ -52,7 +52,7 @@
                             @foreach ($groups as $group)
                             @if ($mixed)
                                 <tr class="bg-ink-50/70" data-source-group>
-                                    <td colspan="{{ $withExpected ? 4 : 3 }}" class="text-xs">
+                                    <td colspan="{{ $withExpected ? 4 : 3 }}" class="text-xs leading-relaxed">
                                         <span class="font-semibold text-ink-950">{{ $group['supplier']?->name ?? 'Tanpa pemasok' }}</span>
                                         @if ($group['batch'])
                                             &middot; Batch WIP Jahit
@@ -74,8 +74,11 @@
                                             {{ $item->product->name }}
                                         </a>
                                         <div class="mt-1"><x-ui.sku :value="$item->product->sku" /></div>
+                                        @if ($item->note)
+                                            <p class="mt-1 text-xs text-ink-500 sm:hidden">{{ $item->note }}</p>
+                                        @endif
                                     </td>
-                                    <td class="text-sm text-ink-500">{{ $item->note ?: '—' }}</td>
+                                    <td class="hidden text-sm text-ink-500 sm:table-cell">{{ $item->note ?: '—' }}</td>
                                     @if ($withExpected)
                                         <td class="whitespace-nowrap text-right text-sm">
                                             @if ($item->expected_quantity !== null)

@@ -3,10 +3,6 @@
     $isEdit = (bool) $inbound;
     // Dokumen campuran dibuka langsung di mode banyak pemasok / batch.
     $multi = (bool) old('multi_source', $inbound?->isMixedSource() ?? false);
-    $supplierNames = $suppliers->mapWithKeys(fn ($supplier) => [$supplier->id => $supplier->name]);
-    $batchChoices = collect($sewingBatches ?? [])->flatMap(fn ($rows, $supplierId) => collect($rows)->map(fn ($batch) => $batch + [
-        'supplier_name' => $supplierNames[$supplierId] ?? '—',
-    ]))->values();
     $sources = [
         'multi' => $multi,
         'suppliers' => $suppliers->map(fn ($supplier) => ['id' => $supplier->id, 'name' => $supplier->name])->values(),
@@ -17,8 +13,6 @@
 <form method="POST" action="{{ $isEdit ? route('admin.inbounds.update', $inbound) : route('admin.inbounds.store') }}"
       x-data="{
           multi: @js($multi),
-          batchChoices: @js($batchChoices),
-          pick: '',
           toggle(on) {
               this.multi = on;
               window.dispatchEvent(new CustomEvent('inbound-multi', { detail: {
@@ -26,14 +20,6 @@
                   supplier: document.getElementById('supplier_id')?.value ?? '',
                   batch: document.getElementById('sewing_batch_id')?.value ?? '',
               } }));
-          },
-          addBatch() {
-              const batch = this.batchChoices.find((item) => String(item.id) === String(this.pick));
-              if (! batch) return;
-              window.dispatchEvent(new CustomEvent('inbound-add-rows', { detail: batch.items.map((item) => ({
-                  product_id: item.product_id, quantity: item.quantity, supplier_id: batch.supplier_id, sewing_batch_id: batch.id,
-              })) }));
-              this.pick = '';
           },
       }"
       class="space-y-6">
@@ -144,24 +130,11 @@
                 </template>
                 </div>
 
-                {{-- Mode banyak pemasok: pemasok & batch dipilih per baris di bawah. --}}
-                <div x-show="multi" x-cloak class="space-y-2 rounded-lg bg-sky-50 px-3 py-2.5 text-xs text-sky-900 ring-1 ring-inset ring-sky-200" data-multi-source>
-                    <p class="font-semibold">Pemasok dan batch WIP Jahit dipilih di setiap baris barang.</p>
-                    @if ($batchChoices->isNotEmpty())
-                        <label for="batch_pick" class="block">Tambah baris dari batch WIP Jahit (sisa per varian):</label>
-                        <div class="flex gap-2">
-                            <select id="batch_pick" data-plain x-model="pick" class="form-control h-9 flex-1 bg-white text-xs">
-                                <option value="">Pilih batch…</option>
-                                @foreach ($batchChoices as $choice)
-                                    <option value="{{ $choice['id'] }}">{{ $choice['supplier_name'] }} — {{ $choice['code'] }} · {{ $choice['label'] }}</option>
-                                @endforeach
-                            </select>
-                            <button type="button" x-on:click="addBatch()" :disabled="! pick"
-                                    class="rounded-lg bg-white px-3 font-medium text-sky-900 ring-1 ring-inset ring-sky-300 hover:bg-sky-100 disabled:opacity-50">Tambah</button>
-                        </div>
-                        <p>Ulangi untuk batch lain. Ubah qty sesuai yang datang; setiap batch berkurang setelah penerimaan disetujui.</p>
-                    @endif
-                    <x-input-error :messages="collect($errors->get('items.*.sewing_batch_id'))->flatten()->all()" />
+                {{-- Mode banyak pemasok: pemasok & batch dipilih per kiriman di Baris Barang. --}}
+                <div x-show="multi" x-cloak class="rounded-lg bg-sky-50 px-3 py-2.5 text-xs text-sky-900 ring-1 ring-inset ring-sky-200" data-multi-source>
+                    <p class="font-semibold">Barang dikelompokkan per kiriman di bagian Baris Barang.</p>
+                    <p class="mt-0.5">Setiap kiriman punya pemasok dan (bila ada) batch WIP Jahit sendiri. Pilih batch untuk mengisi sisa per varian, lalu ubah qty sesuai yang datang.</p>
+                    <x-input-error :messages="collect($errors->get('items.*.sewing_batch_id'))->flatten()->all()" class="mt-1" />
                 </div>
 
                 <x-ui.field label="Nomor Referensi" info="Nomor surat jalan atau faktur dari pemasok, supaya dokumen mudah dicocokkan." for="reference" :error="$errors->get('reference')"
@@ -177,7 +150,7 @@
             </div>
         </x-ui.card>
 
-        <x-ui.card title="Aksi" subtitle="Simpan sebagai draft atau langsung tambahkan ke stok.">
+        <x-ui.card title="Aksi" subtitle="Simpan sebagai draft atau langsung tambahkan ke stok." class="hidden lg:block">
             <div class="space-y-3">
                 @can('inbounds.post')
                     <x-ui.button type="submit" name="submit" value="1"
@@ -206,4 +179,19 @@
         'mode' => 'inbound',
         'sources' => $sources,
     ])
+
+    {{-- Di HP tombol simpan ada di bawah, setelah baris barang selesai diisi. --}}
+    <div class="space-y-2 lg:hidden" data-mobile-actions>
+        @can('inbounds.post')
+            <x-ui.button type="submit" name="submit" value="1"
+                         :icon="auth()->user()->can('inbounds.approve') ? 'check' : 'clock'" class="w-full">
+                {{ auth()->user()->can('inbounds.approve') ? 'Simpan & Setujui' : 'Simpan & Ajukan' }}
+            </x-ui.button>
+        @endcan
+        <div class="grid grid-cols-2 gap-2">
+            <x-ui.button type="submit" variant="secondary" icon="document" class="w-full">Simpan Draft</x-ui.button>
+            <x-ui.button :href="route('admin.inbounds.index')" variant="ghost" class="w-full">Batal</x-ui.button>
+        </div>
+        <p class="text-center text-[11px] text-ink-400">Stok hanya bertambah setelah dokumen disetujui.</p>
+    </div>
 </form>

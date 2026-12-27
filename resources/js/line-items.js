@@ -16,9 +16,13 @@ export default function lineItems(initial = [], products = [], bucket = 'good', 
         sources,
         // Mode banyak pemasok / batch: asal dipilih per baris.
         multi: Boolean(sources?.multi),
+        // Kiriman (pemasok + batch) di mode banyak pemasok.
+        sections: [],
         rows: initial.length ? initial.map(normalize) : [blankRow()],
 
         init() {
+            if (this.multi) this.buildSections();
+
             // Baris hasil pencarian resi di data import menggantikan isi editor.
             this.onResiItems = (event) => this.replace(event.detail);
             window.addEventListener('resi-items-found', this.onResiItems);
@@ -33,19 +37,36 @@ export default function lineItems(initial = [], products = [], bucket = 'good', 
             this.syncControls();
         },
 
-        /** Tambahkan baris di bawah yang ada; baris kosong satu-satunya diganti. */
+        /**
+         * Tambahkan baris di bawah yang ada; baris kosong satu-satunya diganti.
+         * Di mode banyak pemasok, baris masuk ke kiriman dengan asal yang sama
+         * (dibuat bila belum ada).
+         */
         append(rows) {
             const incoming = (rows ?? []).map(normalize);
             if (! incoming.length) return;
 
-            const blankOnly = this.rows.length === 1 && ! this.rows[0].product_id;
-            this.rows = blankOnly ? incoming : this.rows.concat(incoming);
+            if (this.multi) {
+                this.rows = this.rows.filter((row) => row.product_id);
+                incoming.forEach((row) => {
+                    row.section = this.findOrCreateSection(row.supplier_id, row.sewing_batch_id).key;
+                });
+                this.rows = this.rows.concat(incoming);
+                this.sections = this.sections.filter((section) => section.supplier_id || section.sewing_batch_id || this.rowsOf(section).length);
+            } else {
+                const blankOnly = this.rows.length === 1 && ! this.rows[0].product_id;
+                this.rows = blankOnly ? incoming : this.rows.concat(incoming);
+            }
+
             this.syncControls();
         },
 
+        /* ------------------------------ mode banyak pemasok / batch WIP */
+
         /**
          * Pindah mode satu/banyak pemasok. Saat masuk mode banyak, baris yang
-         * belum punya asal diisi pemasok/batch yang tadi dipilih di atas.
+         * belum punya asal diisi pemasok/batch yang tadi dipilih di atas, lalu
+         * baris dikelompokkan per kiriman (pemasok + batch).
          */
         setMulti(detail) {
             this.multi = Boolean(detail?.on);
@@ -57,15 +78,97 @@ export default function lineItems(initial = [], products = [], bucket = 'good', 
                         row.sewing_batch_id = detail?.batch ? String(detail.batch) : '';
                     }
                 });
+                this.buildSections();
             }
 
             this.syncControls();
+        },
+
+        buildSections() {
+            this.sections = [];
+            this.rows.forEach((row) => {
+                row.section = this.findOrCreateSection(row.supplier_id, row.sewing_batch_id).key;
+            });
+        },
+
+        findOrCreateSection(supplierId, batchId) {
+            const found = this.sections.find((section) => String(section.supplier_id) === String(supplierId ?? '')
+                && String(section.sewing_batch_id) === String(batchId ?? ''));
+
+            return found ?? this.addSection(supplierId, batchId, false);
+        },
+
+        /** Kiriman baru; withRow menambahkan satu baris kosong di dalamnya. */
+        addSection(supplierId = '', batchId = '', withRow = true) {
+            const section = { key: `section-${++sequence}`, supplier_id: String(supplierId ?? ''), sewing_batch_id: String(batchId ?? '') };
+            this.sections.push(section);
+
+            if (withRow) {
+                this.rows.push(normalize({ supplier_id: section.supplier_id, sewing_batch_id: section.sewing_batch_id, section: section.key }));
+                this.syncControls();
+            }
+
+            return section;
+        },
+
+        removeSection(section) {
+            this.rows = this.rows.filter((row) => row.section !== section.key);
+            this.sections = this.sections.filter((item) => item.key !== section.key);
+
+            if (! this.sections.length) this.addSection();
+            this.syncControls();
+        },
+
+        rowsOf(section) {
+            return this.rows.filter((row) => row.section === section.key);
+        },
+
+        sectionOf(row) {
+            return this.sections.find((section) => section.key === row.section) ?? null;
+        },
+
+        /** Asal kiriman berubah: semua barisnya ikut. */
+        updateSection(section, resetBatch = false) {
+            if (resetBatch) section.sewing_batch_id = '';
+            this.rowsOf(section).forEach((row) => {
+                row.supplier_id = section.supplier_id;
+                row.sewing_batch_id = section.sewing_batch_id;
+            });
+        },
+
+        addRowTo(section) {
+            this.rows.push(normalize({ supplier_id: section.supplier_id, sewing_batch_id: section.sewing_batch_id, section: section.key }));
+            this.syncControls();
+        },
+
+        /** Isi kiriman ini dengan sisa per varian dari batchnya. */
+        fillFromBatch(section) {
+            const batch = this.batchOf(section);
+            if (! batch) return;
+
+            const keep = this.rowsOf(section).filter((row) => row.product_id);
+            const known = new Set(keep.map((row) => String(row.product_id)));
+            const extra = batch.items
+                .filter((item) => ! known.has(String(item.product_id)))
+                .map((item) => normalize({ product_id: item.product_id, quantity: item.quantity, supplier_id: section.supplier_id, sewing_batch_id: section.sewing_batch_id, section: section.key }));
+
+            this.rows = this.rows.filter((row) => row.section !== section.key || row.product_id).concat(extra);
+            this.syncControls();
+        },
+
+        supplierName(id) {
+            return this.sources?.suppliers?.find((supplier) => String(supplier.id) === String(id))?.name ?? null;
+        },
+
+        sectionQuantity(section) {
+            return this.rowsOf(section).filter((row) => row.product_id).reduce((total, row) => total + Number(row.quantity || 0), 0);
         },
 
         batchesOf(row) {
             return this.sources?.batches?.[row.supplier_id] ?? [];
         },
 
+        /** Batch terpilih untuk baris atau kiriman (keduanya punya supplier_id + sewing_batch_id). */
         batchOf(row) {
             return this.batchesOf(row).find((batch) => String(batch.id) === String(row.sewing_batch_id)) ?? null;
         },
@@ -83,17 +186,36 @@ export default function lineItems(initial = [], products = [], bucket = 'good', 
             return ! batch || ! row.product_id || batch.items.some((item) => String(item.product_id) === String(row.product_id));
         },
 
+        /** Posisi baris di daftar utama, untuk nama input items[i][...]. */
+        indexOf(row) {
+            return this.rows.indexOf(row);
+        },
+
         add() {
+            // Mode banyak pemasok: baris baru masuk ke kiriman terakhir.
+            if (this.multi && this.sections.length) {
+                this.addRowTo(this.sections[this.sections.length - 1]);
+
+                return;
+            }
+
             this.rows.push(blankRow());
 
             this.$nextTick(() => {
                 this.syncControls();
-                this.$refs.rows?.lastElementChild?.querySelector('.ts-control')?.click();
+                [...(this.$refs.rows?.querySelectorAll('.ts-control') ?? [])].pop()?.click();
             });
         },
 
         remove(index) {
-            this.rows.splice(index, 1);
+            const [removed] = this.rows.splice(index, 1);
+
+            // Di mode banyak pemasok, kiriman tidak dibiarkan kosong tanpa baris.
+            if (this.multi && removed && ! this.rows.some((row) => row.section === removed.section)) {
+                const section = this.sectionOf(removed) ?? this.sections.find((item) => item.key === removed.section);
+                if (section) this.rows.push(normalize({ supplier_id: section.supplier_id, sewing_batch_id: section.sewing_batch_id, section: section.key }));
+            }
+
             if (! this.rows.length) this.rows.push(blankRow());
 
             this.syncControls();
@@ -252,5 +374,6 @@ function normalize(row) {
         note: row.note ?? '',
         supplier_id: String(row.supplier_id ?? ''),
         sewing_batch_id: String(row.sewing_batch_id ?? ''),
+        section: row.section ?? null,
     };
 }
