@@ -8,9 +8,21 @@
         </x-slot>
     </x-ui.page-header>
 
+    <form method="GET" action="{{ route('admin.fabric-opnames.index') }}" data-auto-submit
+          class="mb-5 flex flex-col gap-3 rounded-2xl border border-ink-100 bg-white p-4 lg:flex-row lg:items-start">
+        <x-ui.select name="status" class="lg:w-44">
+            <option value="">Semua status</option>
+            @foreach (\App\Models\FabricOpname::STATUSES as $key => $label)
+                <option value="{{ $key }}" @selected(request('status') === $key)>{{ $label }}</option>
+            @endforeach
+        </x-ui.select>
+        <x-ui.date-filter label="Tanggal opname" :range="$range" />
+        <x-ui.button type="submit" variant="secondary" icon="filter" class="lg:flex-none">Terapkan</x-ui.button>
+    </form>
+
     <div class="overflow-hidden rounded-2xl border border-ink-100 bg-white">
         @if ($opnames->isEmpty())
-            <x-ui.empty-state icon="opname" title="Belum ada opname kain"
+            <x-ui.empty-state icon="opname" title="Belum ada opname kain" date-filtered :range="$range"
                               description="Buat opname untuk menghitung ulang sisa semua roll. Koreksi satu roll tetap bisa lewat Scan Kain > Cek & Koreksi Roll." />
         @else
             <div class="overflow-x-auto">

@@ -9,6 +9,7 @@ use App\Models\FabricOpname;
 use App\Models\FabricOpnameLine;
 use App\Models\FabricRoll;
 use App\Services\FabricStockService;
+use App\Support\DateRange;
 use App\Support\Listing;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -38,6 +39,10 @@ class FabricOpnameController extends Controller implements HasMiddleware
 
     public function index(Request $request): View
     {
+        // Tanpa tanggal = semua tanggal, supaya opname draft dari hari lalu
+        // yang belum diterapkan tidak tersembunyi.
+        $range = DateRange::fromRequestOrAll($request);
+
         $opnames = FabricOpname::query()
             ->with(['fabric:id,sku,name,color', 'user:id,name'])
             ->withCount([
@@ -45,11 +50,12 @@ class FabricOpnameController extends Controller implements HasMiddleware
                 'lines as counted_count' => fn (Builder $query) => $query->whereNotNull('counted_quantity'),
             ])
             ->when($request->input('status'), fn (Builder $query, $status) => $query->where('status', $status))
+            ->when(! $range->isAll(), fn (Builder $query) => DateRange::constrain($query, 'date', $range->from, $range->to))
             ->latest('id')
             ->paginate(Listing::perPage($request))
             ->withQueryString();
 
-        return view('admin.fabric-opnames.index', ['opnames' => $opnames]);
+        return view('admin.fabric-opnames.index', ['opnames' => $opnames, 'range' => $range]);
     }
 
     public function create(): View

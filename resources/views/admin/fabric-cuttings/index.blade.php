@@ -6,13 +6,14 @@
     @include('admin.fabric-cuttings.partials.header')
 
     <form method="GET" action="{{ route('admin.fabric-cuttings.index') }}" data-auto-submit
-          class="mb-5 flex flex-col gap-3 rounded-2xl border border-ink-100 bg-white p-4 lg:flex-row lg:items-center">
+          class="mb-5 flex flex-col gap-3 rounded-2xl border border-ink-100 bg-white p-4">
         @if ($view !== 'cutting')
             <input type="hidden" name="lihat" value="{{ $view }}">
         @endif
         @if ($display === 'barang')
             <input type="hidden" name="tampil" value="barang">
         @endif
+        <div class="flex flex-col gap-3 lg:flex-row lg:items-center">
         <div class="relative flex-1">
             <span class="pointer-events-none absolute inset-y-0 left-0 flex w-8 items-center justify-center text-ink-500">
                 <x-icon name="search" class="h-4 w-4" />
@@ -40,6 +41,15 @@
         </x-ui.select>
         @endif
 
+        </div>
+
+        <div class="flex flex-col gap-3 lg:flex-row lg:items-start">
+        <div class="flex-1">
+            @if ($display !== 'barang')
+                <x-ui.date-filter :label="['cutting' => 'Tanggal mulai cutting', 'gudang' => 'Tanggal potong', 'jahit' => 'Tanggal kirim ke penjahit'][$view]" :range="$range" />
+            @endif
+        </div>
+
         <x-ui.button type="submit" variant="secondary" icon="filter" class="lg:flex-none">Terapkan</x-ui.button>
         @if ($display === 'barang')
             <x-ui.button :href="route('admin.fabric-cuttings.wip-export', request()->only('supplier_id', 'search'))" variant="secondary" icon="download" class="lg:flex-none" data-no-ajax>Excel</x-ui.button>
@@ -48,6 +58,7 @@
                 <x-ui.button :href="route('admin.sewing-batches.create')" variant="secondary" icon="plus" class="lg:flex-none">Input Manual</x-ui.button>
             @endcan
         @endif
+        </div>
     </form>
 
     @if ($view === 'jahit')
@@ -56,7 +67,7 @@
         @endphp
         <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div class="inline-flex rounded-lg bg-control p-1">
-            <a href="{{ route('admin.fabric-cuttings.index', ['lihat' => 'jahit'] + $keep) }}"
+            <a href="{{ route('admin.fabric-cuttings.index', ['lihat' => 'jahit'] + $keep + request()->only('from', 'to', 'range')) }}"
                class="rounded-md px-3 py-1.5 text-sm font-semibold {{ $display !== 'barang' ? 'bg-white text-ink-950 shadow-sm' : 'text-ink-500' }}">Per Batch</a>
             <a href="{{ route('admin.fabric-cuttings.index', ['lihat' => 'jahit', 'tampil' => 'barang'] + $keep) }}"
                class="rounded-md px-3 py-1.5 text-sm font-semibold {{ $display === 'barang' ? 'bg-white text-ink-950 shadow-sm' : 'text-ink-500' }}">Ringkasan per Barang</a>
@@ -132,7 +143,7 @@
     <div class="overflow-hidden rounded-2xl border border-ink-100 bg-white">
         @if ($view === 'cutting')
             @if ($cuttings->isEmpty())
-                <x-ui.empty-state icon="clipboard" title="Belum ada cutting"
+                <x-ui.empty-state icon="clipboard" title="Belum ada cutting" date-filtered :range="$range"
                                   description="Cutting dibuat otomatis saat kain di-scan keluar untuk sebuah barang dan pemotong." />
             @else
                 <div class="overflow-x-auto">
@@ -194,7 +205,7 @@
             @endif
         @else
             @if ($batches->isEmpty())
-                <x-ui.empty-state icon="truck" :title="$view === 'gudang' ? 'Tidak ada hasil potong di gudang' : 'Tidak ada batch WIP Jahit'"
+                <x-ui.empty-state icon="truck" date-filtered :range="$range" :title="$view === 'gudang' ? 'Tidak ada hasil potong di gudang' : 'Tidak ada batch WIP Jahit'"
                                   description="Batch dibuat dari detail Cutting lewat Catat Hasil Potong, atau lewat Input Manual untuk saldo yang sudah berjalan." />
             @else
                 <div class="overflow-x-auto">
