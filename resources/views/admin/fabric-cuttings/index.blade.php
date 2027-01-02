@@ -54,11 +54,17 @@
         @php
             $keep = request()->only('supplier_id', 'search');
         @endphp
-        <div class="mb-4 inline-flex rounded-lg bg-control p-1">
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <div class="inline-flex rounded-lg bg-control p-1">
             <a href="{{ route('admin.fabric-cuttings.index', ['lihat' => 'jahit'] + $keep) }}"
                class="rounded-md px-3 py-1.5 text-sm font-semibold {{ $display !== 'barang' ? 'bg-white text-ink-950 shadow-sm' : 'text-ink-500' }}">Per Batch</a>
             <a href="{{ route('admin.fabric-cuttings.index', ['lihat' => 'jahit', 'tampil' => 'barang'] + $keep) }}"
                class="rounded-md px-3 py-1.5 text-sm font-semibold {{ $display === 'barang' ? 'bg-white text-ink-950 shadow-sm' : 'text-ink-500' }}">Ringkasan per Barang</a>
+        </div>
+        @can('fabrics.adjust')
+            <x-ui.button :href="route('admin.sewing-batches.sync')" variant="secondary" size="sm" icon="refresh"
+                         title="Cocokkan batch dengan Penerimaan Barang yang sudah disetujui">Sinkronkan WIP Jahit</x-ui.button>
+        @endcan
         </div>
     @endif
 
