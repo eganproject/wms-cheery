@@ -61,6 +61,13 @@
                             const found = (this.batches[this.supplier] ?? []).find((item) => String(item.id) === String(this.batch));
                             if (found) window.dispatchEvent(new CustomEvent('resi-items-found', { detail: found.items }));
                         },
+                        init() {
+                            // Beri tahu editor baris batch mana yang dipilih, untuk peringatan varian.
+                            const announce = () => window.dispatchEvent(new CustomEvent('inbound-single-batch', { detail: { batch: this.selectedBatch() } }));
+                            this.$watch('batch', announce);
+                            this.$watch('supplier', announce);
+                            this.$nextTick(announce);
+                        },
                      }"
                      x-on:change="if ($event.target.name === 'supplier_id') { supplier = $event.target.value; if (! (batches[supplier] ?? []).some((item) => String(item.id) === String(batch))) batch = '' }"
                      x-show="! multi"

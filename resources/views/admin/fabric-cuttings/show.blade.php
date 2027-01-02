@@ -61,7 +61,7 @@
                                             <p class="text-[11px] text-ink-400">{{ $batch->note }}</p>
                                         @endif
                                     </div>
-                                    <div class="flex items-center gap-2">
+                                    <div class="flex flex-wrap items-center gap-2">
                                         @unless ($batch->inWarehouse())
                                             <x-ui.button :href="route('admin.sewing-batches.delivery-note', $batch)" variant="ghost" size="sm" icon="printer" target="_blank" data-no-ajax>Surat Jalan</x-ui.button>
                                         @endunless
@@ -115,8 +115,27 @@
                                                 <td class="py-1.5 text-right font-semibold tabular-nums">{{ $batch->closed_at ? '—' : max(0, $item->quantity - (int) ($got[$item->product_id] ?? 0)) }}</td>
                                             </tr>
                                         @endforeach
+                                        @php
+                                            // Diterima untuk batch ini tetapi variannya tidak ada di batch (salah input).
+                                            $batchProductIds = $batch->items->pluck('product_id')->all();
+                                            $foreign = $got->reject(fn ($qty, $productId) => in_array($productId, $batchProductIds));
+                                        @endphp
+                                        @foreach ($foreign as $productId => $qty)
+                                            <tr class="border-t border-ink-50 bg-red-50/60">
+                                                <td class="py-1.5" colspan="2">
+                                                    <span class="font-mono text-xs font-semibold text-red-700">{{ $foreignProducts[$productId]->sku ?? '#'.$productId }}</span>
+                                                    <span class="text-red-700">varian lain, tidak ada di batch ini</span>
+                                                </td>
+                                                <td class="py-1.5 text-right tabular-nums text-red-700">{{ $qty }}</td>
+                                                <td class="py-1.5 text-right text-red-700">—</td>
+                                            </tr>
+                                        @endforeach
                                     </tbody>
                                 </table>
+                                @if (isset($foreign) && $foreign->isNotEmpty() && ! $batch->closed_at && $canAdjust)
+                                    <p class="mt-2 text-[11px] text-red-700">Penerimaan memakai varian yang berbeda dari batch, jadi batch belum selesai.
+                                        <a href="{{ route('admin.sewing-batches.sync') }}" class="font-semibold underline">Sinkronkan WIP Jahit</a></p>
+                                @endif
                                 @if ($batch->inbounds->isNotEmpty())
                                     <p class="mt-2 text-[11px] text-ink-500">Penerimaan:
                                         @foreach ($batch->inbounds as $inbound)

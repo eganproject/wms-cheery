@@ -389,6 +389,7 @@ class InboundController extends Controller implements HasMiddleware
                     'sent_at' => $sentAt,
                     'skus' => $left->map(fn ($quantity, $productId) => ['sku' => $products[$productId]?->sku, 'name' => $products[$productId]?->name, 'quantity' => $quantity])->values()->all(),
                     'items' => $left->map(fn ($quantity, $productId) => ['product_id' => $productId, 'quantity' => $quantity])->values()->all(),
+                    'product_ids' => $batch->items->pluck('product_id')->values()->all(),
                 ];
             })
             ->filter()

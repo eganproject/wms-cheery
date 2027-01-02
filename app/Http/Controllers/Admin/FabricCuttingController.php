@@ -199,6 +199,11 @@ class FabricCuttingController extends Controller implements HasMiddleware
             'cutting' => $cutting,
             'variants' => $variants,
             'received' => $received,
+            // SKU untuk varian yang diterima tetapi tidak ada di batchnya.
+            'foreignProducts' => \App\Models\Product::query()
+                ->whereIn('id', $received->flatMap(fn ($rows) => $rows->keys())->unique()->values())
+                ->get(['id', 'sku', 'name'])
+                ->keyBy('id'),
             'handedByVariant' => $handedByVariant,
             'fabricRows' => $used->map(function (float $quantity, int $fabricId) use ($fabrics, $bom, $cutting) {
                 $usage = $bom->get($fabricId)?->firstWhere('product_id', $cutting->product_id)?->quantity

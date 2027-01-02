@@ -18,6 +18,8 @@ export default function lineItems(initial = [], products = [], bucket = 'good', 
         multi: Boolean(sources?.multi),
         // Kiriman (pemasok + batch) di mode banyak pemasok.
         sections: [],
+        // Mode satu pemasok: batch WIP Jahit yang dipilih di atas (atau null).
+        singleBatch: null,
         rows: initial.length ? initial.map(normalize) : [blankRow()],
 
         init() {
@@ -26,10 +28,14 @@ export default function lineItems(initial = [], products = [], bucket = 'good', 
             // Baris hasil pencarian resi di data import menggantikan isi editor.
             this.onResiItems = (event) => this.replace(event.detail);
             window.addEventListener('resi-items-found', this.onResiItems);
+
+            this.onSingleBatch = (event) => { this.singleBatch = event.detail?.batch ?? null; };
+            window.addEventListener('inbound-single-batch', this.onSingleBatch);
         },
 
         destroy() {
             window.removeEventListener('resi-items-found', this.onResiItems);
+            window.removeEventListener('inbound-single-batch', this.onSingleBatch);
         },
 
         replace(rows) {
@@ -170,6 +176,8 @@ export default function lineItems(initial = [], products = [], bucket = 'good', 
 
         /** Batch terpilih untuk baris atau kiriman (keduanya punya supplier_id + sewing_batch_id). */
         batchOf(row) {
+            if (! this.multi) return this.singleBatch;
+
             return this.batchesOf(row).find((batch) => String(batch.id) === String(row.sewing_batch_id)) ?? null;
         },
 
@@ -183,7 +191,12 @@ export default function lineItems(initial = [], products = [], bucket = 'good', 
         batchHasProduct(row) {
             const batch = this.batchOf(row);
 
-            return ! batch || ! row.product_id || batch.items.some((item) => String(item.product_id) === String(row.product_id));
+            if (! batch || ! row.product_id) return true;
+
+            // Semua varian batch (termasuk yang sudah lengkap), bukan hanya yang bersisa.
+            const ids = batch.product_ids ?? batch.items.map((item) => item.product_id);
+
+            return ids.some((id) => String(id) === String(row.product_id));
         },
 
         /** Posisi baris di daftar utama, untuk nama input items[i][...]. */

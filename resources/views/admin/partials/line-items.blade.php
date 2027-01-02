@@ -116,11 +116,11 @@
                                         <input type="hidden" :name="`items[${indexOf(row)}][sewing_batch_id]`" :value="row.sewing_batch_id">
                                     </span>
                                 </template>
-                                <template x-if="multi && batchSisa(row) !== null">
+                                <template x-if="batchSisa(row) !== null">
                                     <p class="text-[11px] font-medium text-sky-700" x-text="`Sisa di batch: ${batchSisa(row)} pcs`"></p>
                                 </template>
-                                <template x-if="multi && row.sewing_batch_id && ! batchHasProduct(row)">
-                                    <p class="text-[11px] font-medium text-amber-600">Barang ini tidak ada di batch kiriman ini.</p>
+                                <template x-if="batchOf(row) && ! batchHasProduct(row)">
+                                    <p class="text-[11px] font-medium text-red-600">Varian ini tidak ada di batch WIP Jahit yang dipilih. Ganti barangnya sesuai batch, atau pilih "Bukan dari batch jahit".</p>
                                 </template>
                             @endif
 

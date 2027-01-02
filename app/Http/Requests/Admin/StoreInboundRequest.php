@@ -74,6 +74,30 @@ class StoreInboundRequest extends FormRequest
                 }
             }
 
+            /*
+                Varian baris harus ada di batch yang dipilih. Tanpa ini, batch
+                yang isinya Jumbo bisa "diterima" dengan barang Standar: stok
+                Standar bertambah, sedangkan batchnya tetap menunggu Jumbo.
+            */
+            $batchProducts = \App\Models\SewingBatchItem::whereIn('sewing_batch_id', $batchIds)
+                ->get(['sewing_batch_id', 'product_id'])
+                ->groupBy('sewing_batch_id')
+                ->map(fn ($rows) => $rows->pluck('product_id')->map(fn ($id) => (int) $id)->all());
+            $batchCodes = \App\Models\SewingBatch::whereIn('id', $batchIds)->pluck('code', 'id');
+
+            foreach ($this->input('items', []) as $index => $item) {
+                $batchId = (int) ($item['sewing_batch_id'] ?? 0);
+                $productId = (int) ($item['product_id'] ?? 0);
+
+                if ($batchId && $productId && $batchCodes->has($batchId) && ! in_array($productId, $batchProducts->get($batchId, []), true)) {
+                    $sku = \App\Models\Product::whereKey($productId)->value('sku');
+                    $validator->errors()->add(
+                        'items',
+                        'Baris '.($index + 1).": {$sku} tidak ada di batch WIP Jahit {$batchCodes[$batchId]}. Ganti barangnya sesuai batch, atau pilih \"Bukan dari batch jahit\".",
+                    );
+                }
+            }
+
             foreach ($this->input('items', []) as $index => $item) {
                 $damaged = (int) ($item['damaged_quantity'] ?? 0);
 

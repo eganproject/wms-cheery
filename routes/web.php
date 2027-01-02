@@ -59,6 +59,7 @@ use App\Http\Controllers\Admin\FabricLabelController;
 use App\Http\Controllers\Admin\FabricNeedController;
 use App\Http\Controllers\Admin\FabricOpnameController;
 use App\Http\Controllers\Admin\SewingBatchController;
+use App\Http\Controllers\Admin\SewingBatchSyncController;
 use App\Http\Controllers\Admin\FabricReceiptController;
 use App\Http\Controllers\Admin\FabricScanController;
 use App\Http\Controllers\Admin\WorkShiftController;
@@ -239,6 +240,8 @@ Route::middleware('auth')
         Route::get('fabric-cuttings/sebaran/{product}', [FabricCuttingController::class, 'spreadShow'])->name('fabric-cuttings.spread-show');
         Route::get('fabric-cuttings/{fabricCutting}', [FabricCuttingController::class, 'show'])->name('fabric-cuttings.show');
         Route::get('fabric-cuttings/{fabricCutting}/surat-jalan', [FabricCuttingController::class, 'cuttingNote'])->name('fabric-cuttings.delivery-note');
+        Route::get('sewing-batches/sinkron', [SewingBatchSyncController::class, 'show'])->name('sewing-batches.sync');
+        Route::post('sewing-batches/sinkron', [SewingBatchSyncController::class, 'apply'])->name('sewing-batches.sync.apply');
         Route::get('sewing-batches/surat-jalan-gabungan', [FabricCuttingController::class, 'combinedBatchNote'])->name('sewing-batches.combined-delivery-note');
         Route::get('sewing-batches/{sewingBatch}/surat-jalan', [FabricCuttingController::class, 'batchNote'])->name('sewing-batches.delivery-note');
         Route::post('fabric-cuttings/{fabricCutting}/handover', [FabricCuttingController::class, 'handover'])->name('fabric-cuttings.handover');
