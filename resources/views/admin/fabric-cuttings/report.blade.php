@@ -1,6 +1,6 @@
 {{--
     Rekap Cutting & Jahit per periode: hasil kerja pemotong (kain terpakai vs
-    standar BOM, pcs per barang) dan penjahit (diserahkan, diterima, sisa,
+    standar BOM, pcs per produk induk) dan penjahit (diserahkan, diterima, sisa,
     selisih batch ditutup).
 --}}
 @php
@@ -24,7 +24,7 @@
 
     <div class="space-y-6">
         <x-ui.card title="Pemotong" padding="p-0"
-                   subtitle="Roll diambil menurut tanggal scan keluar; pcs hasil potong menurut tanggal dicatat (termasuk yang disimpan di gudang).">
+                   subtitle="Roll diambil menurut tanggal scan keluar; pcs hasil potong menurut tanggal dicatat (termasuk yang disimpan di gudang). Pcs dijumlah per produk induk; klik jumlah varian untuk melihat rinciannya.">
             @if ($report->cutters->isEmpty())
                 <p class="px-5 py-6 text-sm text-ink-400">Belum ada cutting pada periode ini.</p>
             @else
@@ -32,31 +32,52 @@
                     <table class="erp-table">
                         <thead>
                             <tr>
-                                <th>Pemotong</th>
+                                <th>Pemotong / Produk</th>
                                 <th class="text-right">Cutting Dimulai</th>
                                 <th class="text-right">Roll Diambil</th>
                                 <th class="text-right">Pcs Hasil Potong</th>
-                                <th>Barang</th>
                             </tr>
                         </thead>
-                        <tbody>
-                            @foreach ($report->cutters as $row)
-                                <tr>
+                        @foreach ($report->cutters as $row)
+                            <tbody>
+                                <tr class="bg-ink-50/70">
                                     <td>
                                         <span class="block text-sm font-semibold text-ink-950">{{ $row['name'] }}</span>
-                                        @if ($row['position'])
-                                            <span class="block text-[11px] text-ink-400">{{ $row['position'] }}</span>
-                                        @endif
+                                        <span class="block text-[11px] text-ink-500">
+                                            {{ $row['position'] ? $row['position'].' · ' : '' }}{{ $n($row['groups']) }} produk
+                                        </span>
                                     </td>
                                     <td class="text-right text-sm tabular-nums">{{ $n($row['cuttings']) }}</td>
                                     <td class="text-right text-sm tabular-nums">{{ $n($row['rolls']) }}</td>
-                                    <td class="text-right text-sm font-semibold tabular-nums">{{ $n($row['pieces']) }} pcs</td>
-                                    <td class="text-xs text-ink-500">
-                                        {{ $report->cutterProducts->where('cutter', $row['name'])->map(fn ($item) => $item['sku'].' '.$n($item['pieces']))->implode(' · ') ?: '—' }}
-                                    </td>
+                                    <td class="text-right text-sm font-bold tabular-nums text-ink-950">{{ $n($row['pieces']) }} pcs</td>
                                 </tr>
+                            </tbody>
+                            @foreach ($report->cutterGroups->where('cutter', $row['name']) as $group)
+                                <tbody x-data="{ open: false }">
+                                    <tr>
+                                        <td class="pl-8">
+                                            @include('admin.fabric-cuttings.partials.report-group-name', ['group' => $group])
+                                        </td>
+                                        <td></td>
+                                        <td></td>
+                                        <td class="text-right text-sm font-semibold tabular-nums">{{ $n($group['pieces']) }} pcs</td>
+                                    </tr>
+                                    @if ($group['is_variant'])
+                                        @foreach ($group['variants'] as $line)
+                                            <tr x-show="open" x-cloak class="bg-ink-50/30">
+                                                <td class="pl-14 text-xs">
+                                                    <span class="text-ink-700">{{ $line['variant'] }}</span>
+                                                    <x-ui.sku :value="$line['sku']" :label="false" class="ml-1" />
+                                                </td>
+                                                <td></td>
+                                                <td></td>
+                                                <td class="text-right text-xs tabular-nums text-ink-600">{{ $n($line['pieces']) }}</td>
+                                            </tr>
+                                        @endforeach
+                                    @endif
+                                </tbody>
                             @endforeach
-                        </tbody>
+                        @endforeach
                     </table>
                 </div>
             @endif
@@ -104,7 +125,7 @@
         </x-ui.card>
 
         <x-ui.card title="Penjahit" padding="p-0"
-                   subtitle="Batch yang dikirim ke penjahit pada periode ini. Diterima = penerimaan barang yang sudah disetujui.">
+                   subtitle="Batch yang dikirim ke penjahit pada periode ini. Diterima = penerimaan barang yang sudah disetujui. Jumlah per produk induk; klik jumlah varian untuk melihat rinciannya.">
             @if ($report->tailors->isEmpty())
                 <p class="px-5 py-6 text-sm text-ink-400">Belum ada batch WIP Jahit pada periode ini.</p>
             @else
@@ -112,7 +133,7 @@
                     <table class="erp-table">
                         <thead>
                             <tr>
-                                <th>Penjahit / Barang</th>
+                                <th>Penjahit / Produk</th>
                                 <th class="text-right">Batch</th>
                                 <th class="text-right">Diserahkan</th>
                                 <th class="text-right">Diterima</th>
@@ -120,31 +141,50 @@
                                 <th class="text-right">Selisih Ditutup</th>
                             </tr>
                         </thead>
-                        <tbody>
-                            @foreach ($report->tailors as $row)
-                                <tr class="bg-ink-50/60">
-                                    <td class="text-sm font-semibold text-ink-950">{{ $row['name'] }}</td>
+                        @foreach ($report->tailors as $row)
+                            <tbody>
+                                <tr class="bg-ink-50/70">
+                                    <td>
+                                        <span class="block text-sm font-semibold text-ink-950">{{ $row['name'] }}</span>
+                                        <span class="block text-[11px] text-ink-500">{{ $n($row['groups']) }} produk</span>
+                                    </td>
                                     <td class="text-right text-sm tabular-nums">{{ $n($row['batches']) }}</td>
-                                    <td class="text-right text-sm font-semibold tabular-nums">{{ $n($row['handed']) }}</td>
-                                    <td class="text-right text-sm font-semibold tabular-nums">{{ $n($row['received']) }}</td>
-                                    <td class="text-right text-sm font-semibold tabular-nums">{{ $n($row['open']) }}</td>
-                                    <td @class(['text-right text-sm font-semibold tabular-nums', 'text-rose-600' => $row['closed_short'] > 0])>{{ $n($row['closed_short']) }}</td>
+                                    <td class="text-right text-sm font-bold tabular-nums text-ink-950">{{ $n($row['handed']) }}</td>
+                                    <td class="text-right text-sm font-bold tabular-nums text-ink-950">{{ $n($row['received']) }}</td>
+                                    <td class="text-right text-sm font-bold tabular-nums text-ink-950">{{ $n($row['open']) }}</td>
+                                    <td @class(['text-right text-sm font-bold tabular-nums', 'text-rose-600' => $row['closed_short'] > 0])>{{ $n($row['closed_short']) }}</td>
                                 </tr>
-                                @foreach ($report->tailorProducts->where('tailor', $row['name']) as $line)
+                            </tbody>
+                            @foreach ($report->tailorGroups->where('tailor', $row['name']) as $group)
+                                <tbody x-data="{ open: false }">
                                     <tr>
-                                        <td class="pl-8 text-xs">
-                                            <span class="font-mono text-ink-500">{{ $line['sku'] }}</span>
-                                            <span class="text-ink-700">{{ $line['name'] }}</span>
+                                        <td class="pl-8">
+                                            @include('admin.fabric-cuttings.partials.report-group-name', ['group' => $group])
                                         </td>
                                         <td></td>
-                                        <td class="text-right text-xs tabular-nums">{{ $n($line['handed']) }}</td>
-                                        <td class="text-right text-xs tabular-nums">{{ $n($line['received']) }}</td>
-                                        <td class="text-right text-xs tabular-nums">{{ $n($line['open']) }}</td>
-                                        <td class="text-right text-xs tabular-nums">{{ $n($line['closed_short']) }}</td>
+                                        <td class="text-right text-sm font-semibold tabular-nums">{{ $n($group['handed']) }}</td>
+                                        <td class="text-right text-sm font-semibold tabular-nums">{{ $n($group['received']) }}</td>
+                                        <td class="text-right text-sm font-semibold tabular-nums {{ $group['open'] ? '' : 'text-ink-300' }}">{{ $n($group['open']) }}</td>
+                                        <td @class(['text-right text-sm font-semibold tabular-nums', 'text-rose-600' => $group['closed_short'] > 0, 'text-ink-300' => ! $group['closed_short']])>{{ $n($group['closed_short']) }}</td>
                                     </tr>
-                                @endforeach
+                                    @if ($group['is_variant'])
+                                        @foreach ($group['variants'] as $line)
+                                            <tr x-show="open" x-cloak class="bg-ink-50/30">
+                                                <td class="pl-14 text-xs">
+                                                    <span class="text-ink-700">{{ $line['variant'] }}</span>
+                                                    <x-ui.sku :value="$line['sku']" :label="false" class="ml-1" />
+                                                </td>
+                                                <td></td>
+                                                <td class="text-right text-xs tabular-nums text-ink-600">{{ $n($line['handed']) }}</td>
+                                                <td class="text-right text-xs tabular-nums text-ink-600">{{ $n($line['received']) }}</td>
+                                                <td class="text-right text-xs tabular-nums text-ink-600">{{ $n($line['open']) }}</td>
+                                                <td class="text-right text-xs tabular-nums text-ink-600">{{ $n($line['closed_short']) }}</td>
+                                            </tr>
+                                        @endforeach
+                                    @endif
+                                </tbody>
                             @endforeach
-                        </tbody>
+                        @endforeach
                     </table>
                 </div>
             @endif

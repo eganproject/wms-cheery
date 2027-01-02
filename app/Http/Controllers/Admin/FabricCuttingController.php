@@ -585,20 +585,26 @@ class FabricCuttingController extends Controller implements HasMiddleware
         return TableExport::make('Rekap Cutting & Jahit')
             ->note('Periode '.$period.'. Kain terpakai menurut tanggal scan keluar; pcs hasil potong menurut tanggal dicatat; penjahit menurut tanggal kirim.')
             ->sheet('Pemotong', [
-                ['Pemotong', 'text'], ['Jabatan', 'text'], ['Cutting Dimulai', 'sum'], ['Roll Diambil', 'sum'], ['Pcs Hasil Potong', 'sum'], ['Jenis Barang', 'number'],
-            ], $report->cutters->map(fn ($row) => [$row['name'], $row['position'], $row['cuttings'], $row['rolls'], $row['pieces'], $row['products']]))
+                ['Pemotong', 'text'], ['Jabatan', 'text'], ['Cutting Dimulai', 'sum'], ['Roll Diambil', 'sum'], ['Pcs Hasil Potong', 'sum'], ['Jumlah Produk', 'number'],
+            ], $report->cutters->map(fn ($row) => [$row['name'], $row['position'], $row['cuttings'], $row['rolls'], $row['pieces'], $row['groups']]))
+            ->sheet('Hasil Potong per Produk', [
+                ['Pemotong', 'text'], ['Produk', 'text'], ['Jumlah Varian', 'number'], ['Pcs', 'sum'],
+            ], $report->cutterGroups->map(fn ($row) => [$row['cutter'], $row['group'], $row['variant_count'], $row['pieces']]))
+            ->sheet('Hasil Potong per Varian', [
+                ['Pemotong', 'text'], ['Produk', 'text'], ['Varian', 'text'], ['SKU', 'text'], ['Pcs', 'sum'],
+            ], $report->cutterProducts->map(fn ($row) => [$row['cutter'], $row['group'], $row['is_variant'] ? $row['variant'] : '', $row['sku'], $row['pieces']]))
             ->sheet('Pemakaian Kain', [
                 ['Pemotong', 'text'], ['SKU Kain', 'text'], ['Nama Kain', 'text'], ['Satuan', 'text'], ['Terpakai', 'number'], ['Reject/Hilang', 'number'], ['Standar BOM', 'number'], ['Selisih', 'number'],
             ], $report->fabrics->map(fn ($row) => [$row['cutter'], $row['fabric']->sku, $row['fabric']->displayName(), $row['fabric']->unit, $row['used'], $row['lost'], $row['standard'], $row['difference']]))
-            ->sheet('Hasil Potong per Barang', [
-                ['Pemotong', 'text'], ['SKU Barang', 'text'], ['Nama Barang', 'text'], ['Pcs', 'sum'],
-            ], $report->cutterProducts->map(fn ($row) => [$row['cutter'], $row['sku'], $row['name'], $row['pieces']]))
             ->sheet('Penjahit', [
-                ['Penjahit', 'text'], ['Batch', 'sum'], ['Diserahkan', 'sum'], ['Diterima', 'sum'], ['Sisa di Penjahit', 'sum'], ['Selisih Batch Ditutup', 'sum'],
-            ], $report->tailors->map(fn ($row) => [$row['name'], $row['batches'], $row['handed'], $row['received'], $row['open'], $row['closed_short']]))
-            ->sheet('Penjahit per Barang', [
-                ['Penjahit', 'text'], ['SKU Barang', 'text'], ['Nama Barang', 'text'], ['Diserahkan', 'sum'], ['Diterima', 'sum'], ['Sisa di Penjahit', 'sum'], ['Selisih Batch Ditutup', 'sum'],
-            ], $report->tailorProducts->map(fn ($row) => [$row['tailor'], $row['sku'], $row['name'], $row['handed'], $row['received'], $row['open'], $row['closed_short']]))
+                ['Penjahit', 'text'], ['Batch', 'sum'], ['Jumlah Produk', 'number'], ['Diserahkan', 'sum'], ['Diterima', 'sum'], ['Sisa di Penjahit', 'sum'], ['Selisih Batch Ditutup', 'sum'],
+            ], $report->tailors->map(fn ($row) => [$row['name'], $row['batches'], $row['groups'], $row['handed'], $row['received'], $row['open'], $row['closed_short']]))
+            ->sheet('Penjahit per Produk', [
+                ['Penjahit', 'text'], ['Produk', 'text'], ['Jumlah Varian', 'number'], ['Diserahkan', 'sum'], ['Diterima', 'sum'], ['Sisa di Penjahit', 'sum'], ['Selisih Batch Ditutup', 'sum'],
+            ], $report->tailorGroups->map(fn ($row) => [$row['tailor'], $row['group'], $row['variant_count'], $row['handed'], $row['received'], $row['open'], $row['closed_short']]))
+            ->sheet('Penjahit per Varian', [
+                ['Penjahit', 'text'], ['Produk', 'text'], ['Varian', 'text'], ['SKU', 'text'], ['Diserahkan', 'sum'], ['Diterima', 'sum'], ['Sisa di Penjahit', 'sum'], ['Selisih Batch Ditutup', 'sum'],
+            ], $report->tailorProducts->map(fn ($row) => [$row['tailor'], $row['group'], $row['is_variant'] ? $row['variant'] : '', $row['sku'], $row['handed'], $row['received'], $row['open'], $row['closed_short']]))
             ->download('rekap-cutting-jahit-'.$from->format('Y-m-d').'-sd-'.$to->format('Y-m-d').'.xlsx');
     }
 

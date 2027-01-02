@@ -34,8 +34,14 @@ class CuttingReport
     /** @var Collection<int, array<string, mixed>> Pemotong × barang. */
     public Collection $cutterProducts;
 
+    /** @var Collection<int, array<string, mixed>> Pemotong × produk induk, berisi rincian varian. */
+    public Collection $cutterGroups;
+
     /** @var Collection<int, array<string, mixed>> */
     public Collection $tailors;
+
+    /** @var Collection<int, array<string, mixed>> Penjahit × produk induk, berisi rincian varian. */
+    public Collection $tailorGroups;
 
     /** @var Collection<int, array<string, mixed>> Penjahit × barang. */
     public Collection $tailorProducts;
@@ -112,7 +118,7 @@ class CuttingReport
         }
 
         $productIds = collect($pieces)->flatMap(fn ($rows) => array_keys($rows))->unique();
-        $products = Product::query()->whereIn('id', $productIds)->get(['id', 'sku', 'name'])->keyBy('id');
+        $products = static::products($productIds);
         $usages = FabricUsage::query()->whereIn('product_id', $productIds)->get(['product_id', 'fabric_id', 'quantity']);
 
         // Standar BOM = pcs hasil potong × pemakaian kain per pcs.
@@ -141,6 +147,7 @@ class CuttingReport
                 'rolls' => count($rolls[$id] ?? []),
                 'pieces' => array_sum($pieces[$id] ?? []),
                 'products' => count($pieces[$id] ?? []),
+                'groups' => collect(array_keys($pieces[$id] ?? []))->map(fn ($productId) => static::groupKey($products[$productId] ?? null, $productId))->unique()->count(),
             ])
             ->sortByDesc('pieces')
             ->values();
@@ -170,12 +177,12 @@ class CuttingReport
         $this->cutterProducts = collect($pieces)
             ->flatMap(fn ($rows, $id) => collect($rows)->map(fn ($quantity, $productId) => [
                 'cutter' => $name((int) $id),
-                'sku' => $products[$productId]->sku ?? '—',
-                'name' => $products[$productId]->name ?? '—',
                 'pieces' => $quantity,
-            ]))
-            ->sortBy([['cutter', 'asc'], ['pieces', 'desc']])
+            ] + static::productInfo($products[$productId] ?? null, $productId)))
+            ->sortBy([['cutter', 'asc'], ['group', 'asc'], [fn ($a, $b) => strnatcasecmp($a['sku'], $b['sku'])]])
             ->values();
+
+        $this->cutterGroups = static::groupLines($this->cutterProducts, 'cutter', ['pieces']);
 
         $this->buildTailors($tailorBatches->values(), $products);
     }
@@ -186,7 +193,7 @@ class CuttingReport
         $suppliers = Supplier::query()->whereIn('id', $batches->pluck('supplier_id')->unique())->get(['id', 'name'])->keyBy('id');
         $missing = $batches->flatMap(fn ($batch) => $batch->items->pluck('product_id'))->diff($products->keys());
         if ($missing->isNotEmpty()) {
-            $products = $products->union(Product::query()->whereIn('id', $missing)->get(['id', 'sku', 'name'])->keyBy('id'));
+            $products = $products->union(static::products($missing));
         }
 
         $lines = [];
@@ -207,11 +214,11 @@ class CuttingReport
         $this->tailorProducts = collect($lines)
             ->map(fn ($line) => $line + [
                 'tailor' => $suppliers[$line['supplier_id']]->name ?? '—',
-                'sku' => $products[$line['product_id']]->sku ?? '—',
-                'name' => $products[$line['product_id']]->name ?? '—',
-            ])
-            ->sortBy([['tailor', 'asc'], ['sku', 'asc']])
+            ] + static::productInfo($products[$line['product_id']] ?? null, $line['product_id']))
+            ->sortBy([['tailor', 'asc'], ['group', 'asc'], [fn ($a, $b) => strnatcasecmp($a['sku'], $b['sku'])]])
             ->values();
+
+        $this->tailorGroups = static::groupLines($this->tailorProducts, 'tailor', ['handed', 'received', 'open', 'closed_short']);
 
         $this->tailors = $batches->groupBy('supplier_id')
             ->map(function ($rows, $supplierId) use ($suppliers) {
@@ -224,9 +231,68 @@ class CuttingReport
                     'received' => $lines->sum('received'),
                     'open' => $lines->sum('open'),
                     'closed_short' => $lines->sum('closed_short'),
+                    'groups' => $lines->pluck('group_key')->unique()->count(),
                 ];
             })
             ->sortByDesc('handed')
+            ->values();
+    }
+
+    /** @return Collection<int, Product> */
+    protected static function products($ids): Collection
+    {
+        return Product::query()->whereIn('id', $ids)->with('group:id,name')
+            ->get(['id', 'sku', 'name', 'product_group_id', 'option1', 'option2'])->keyBy('id');
+    }
+
+    /** Kunci produk induk; barang tanpa varian berdiri sendiri. */
+    protected static function groupKey(?Product $product, int $productId): string
+    {
+        return $product?->product_group_id ? 'g'.$product->product_group_id : 'p'.$productId;
+    }
+
+    /** @return array<string, mixed> */
+    protected static function productInfo(?Product $product, int $productId): array
+    {
+        $label = $product?->variantLabel() ?? '';
+
+        return [
+            'product_id' => $productId,
+            'sku' => $product->sku ?? '—',
+            'name' => $product->name ?? '—',
+            'group_key' => static::groupKey($product, $productId),
+            'group' => $product?->group?->name ?? ($product->name ?? '—'),
+            'is_variant' => (bool) $product?->product_group_id,
+            'variant' => $label !== '' ? $label : ($product->name ?? '—'),
+        ];
+    }
+
+    /**
+     * Satukan baris per SKU menjadi satu baris per pemilik (pemotong/penjahit)
+     * × produk induk, dengan rincian varian di dalamnya.
+     *
+     * @param  array<int, string>  $sums
+     */
+    protected static function groupLines(Collection $lines, string $owner, array $sums): Collection
+    {
+        return $lines->groupBy(fn ($line) => $line[$owner].'|'.$line['group_key'])
+            ->map(function (Collection $rows) use ($owner, $sums) {
+                $first = $rows->first();
+                $row = [
+                    $owner => $first[$owner],
+                    'group' => $first['group'],
+                    'is_variant' => $first['is_variant'],
+                    'sku' => $first['is_variant'] ? null : $first['sku'],
+                    'variant_count' => $rows->count(),
+                    'variants' => $rows->values(),
+                ];
+                foreach ($sums as $key) {
+                    $row[$key] = (int) $rows->sum($key);
+                }
+
+                return $row;
+            })
+            ->sortBy([[$owner, 'asc'], [fn ($a, $b) => strnatcasecmp($a['group'], $b['group'])]])
             ->values();
     }
 }
