@@ -9,10 +9,12 @@
         rentangnya dan ada tombol untuk membuka semua tanggal.
     */
     'dateFiltered' => false,
+    /* Rentang yang benar-benar dipakai daftar, bila bawaannya bukan hari ini. */
+    'range' => null,
 ])
 
 @php
-    $range = $dateFiltered ? \App\Support\DateRange::fromRequest(request()) : null;
+    $range = $dateFiltered ? ($range ?? \App\Support\DateRange::fromRequest(request())) : null;
     $narrowed = $range && ! $range->isAll();
 
     if ($narrowed) {

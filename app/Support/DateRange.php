@@ -47,6 +47,20 @@ class DateRange
         return new self($from, $to);
     }
 
+    /**
+     * Sama seperti fromRequest, tetapi tanpa tanggal berarti semua tanggal.
+     *
+     * Untuk daftar pekerjaan yang masih berjalan (cutting terbuka, batch di
+     * penjahit, opname draft): yang lama justru yang paling perlu terlihat,
+     * jadi bawaan "hari ini" akan menyembunyikannya.
+     */
+    public static function fromRequestOrAll(Request $request): self
+    {
+        return $request->filled('from') || $request->filled('to')
+            ? static::fromRequest($request)
+            : new self(null, null);
+    }
+
     public function isAll(): bool
     {
         return $this->from === null && $this->to === null;

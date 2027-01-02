@@ -96,6 +96,9 @@ class FabricCuttingController extends Controller implements HasMiddleware
             [$view, $status] = ['gudang', 'terbuka'];
         }
         $term = $request->string('search')->trim()->value();
+        // Tanpa tanggal = semua tanggal: cutting dan batch lama yang masih
+        // terbuka justru yang paling perlu terlihat.
+        $range = DateRange::fromRequestOrAll($request);
 
         // WIP Jahit > Ringkasan per Barang: pcs dalam proses per SKU.
         if ($view === 'jahit' && $request->input('tampil') === 'barang') {
@@ -105,6 +108,7 @@ class FabricCuttingController extends Controller implements HasMiddleware
                 'status' => 'terbuka',
                 'cuttings' => null,
                 'batches' => collect(),
+                'range' => $range,
                 'wip' => WipSummary::for($request->integer('supplier_id') ?: null, $term ?: null),
                 'tailors' => Supplier::query()->where('is_tailor', true)->orderBy('name')->get(['id', 'name']),
                 'summary' => $this->summary(),
@@ -116,6 +120,7 @@ class FabricCuttingController extends Controller implements HasMiddleware
                 ->with(['product:id,sku,name,image_path,product_group_id', 'product.group', 'group', 'employee:id,name', 'movements', 'batches.items'])
                 ->when($status === 'terbuka', fn (Builder $query) => $query->open())
                 ->when($status === 'selesai', fn (Builder $query) => $query->where('status', FabricCutting::STATUS_DONE))
+                ->when(! $range->isAll(), fn (Builder $query) => DateRange::constrain($query, 'created_at', $range->from, $range->to))
                 ->when($term, fn (Builder $query) => $query->where(fn (Builder $query) => $query
                     ->where('code', 'like', "%{$term}%")
                     ->orWhereHas('product', fn (Builder $query) => $query->where('sku', 'like', "%{$term}%")->orWhere('name', 'like', "%{$term}%"))
@@ -134,6 +139,12 @@ class FabricCuttingController extends Controller implements HasMiddleware
                 ->when($view === 'jahit', fn (Builder $query) => $query->atTailor())
                 ->with(['supplier:id,name', 'cutting.product', 'cutting.group', 'items.product:id,sku,name,product_group_id', 'items.product.group'])
                 ->when($request->filled('supplier_id'), fn (Builder $query) => $query->where('supplier_id', $request->integer('supplier_id')))
+                // Hasil Potong menurut tanggal potong; WIP Jahit menurut tanggal
+                // kirim ke penjahit (batch lama tanpa tanggal kirim: tanggal potong).
+                ->when(! $range->isAll() && $view === 'gudang', fn (Builder $query) => DateRange::constrain($query, 'date', $range->from, $range->to))
+                ->when(! $range->isAll() && $view === 'jahit', fn (Builder $query) => $query->where(fn (Builder $query) => $query
+                    ->where(fn (Builder $query) => DateRange::constrain($query, 'sent_at', $range->from, $range->to))
+                    ->orWhere(fn (Builder $query) => DateRange::constrain($query->whereNull('sent_at'), 'date', $range->from, $range->to))))
                 ->when($term, fn (Builder $query) => $query->where(fn (Builder $query) => $query
                     ->where('code', 'like', "%{$term}%")
                     ->orWhereHas('cutting', fn (Builder $query) => $query->where('code', 'like', "%{$term}%"))
@@ -161,6 +172,7 @@ class FabricCuttingController extends Controller implements HasMiddleware
             'status' => $status,
             'cuttings' => $cuttings,
             'batches' => $batches,
+            'range' => $range,
             'tailors' => Supplier::query()->where('is_tailor', true)->orderBy('name')->get(['id', 'name']),
             'summary' => $this->summary(),
         ]);
@@ -616,7 +628,7 @@ class FabricCuttingController extends Controller implements HasMiddleware
      */
     public function spreadShow(Request $request, \App\Models\Product $product): View
     {
-        $range = $request->filled('from') || $request->filled('to') ? DateRange::fromRequest($request) : new DateRange(null, null);
+        $range = DateRange::fromRequestOrAll($request);
         $supplierId = $request->integer('supplier_id') ?: null;
         $spread = SewingSpread::for($supplierId, null, $range, 'semua', $product->id);
         $product->loadMissing('group:id,name');
@@ -678,7 +690,7 @@ class FabricCuttingController extends Controller implements HasMiddleware
      */
     protected function spread(Request $request): array
     {
-        $range = $request->filled('from') || $request->filled('to') ? DateRange::fromRequest($request) : new DateRange(null, null);
+        $range = DateRange::fromRequestOrAll($request);
         $condition = array_key_exists((string) $request->input('kondisi'), SewingSpread::CONDITIONS) ? (string) $request->input('kondisi') : 'semua';
         $spread = SewingSpread::for(
             $request->integer('supplier_id') ?: null,
